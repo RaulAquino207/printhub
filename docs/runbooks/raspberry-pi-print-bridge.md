@@ -11,7 +11,7 @@ PrintHub API (Ubuntu server) ──IPP :631──> print-bridge (Pi Zero WH, CUP
                                                                                  └────> HP Color LaserJet CP1215
 ```
 
-PrintHub talks to the Pi with `PRINTHUB_PRINTING_PROVIDER=cups` and `PRINTHUB_CUPS_URL=http://<pi>:631`. The CUPS **queue names become PrintHub printer IDs**, so choose them once and never rename them: `hp-m1132` and `hp-cp1215`.
+PrintHub talks to the Pi with `PRINTHUB_PRINTING_PROVIDER=cups` and the print server address `http://<pi>:631`, saved in PrintHub. Each PrintHub printer is linked to a CUPS **queue by its name**, so avoid renaming the queues `hp-m1132` and `hp-cp1215`: a renamed queue must be linked again.
 
 ## What you need
 
@@ -84,7 +84,7 @@ sudo lpadmin -p hp-m1132 -E \
 lpstat -p -d
 ```
 
-`-D` becomes the name shown in PrintHub; `-p` (the queue name) becomes the printer ID.
+`-p` is the queue name and `-D` its description. PrintHub shows both when you link a printer to a queue.
 
 ## 6. Local test pages
 
@@ -133,9 +133,10 @@ From the Ubuntu server (or locally, pointing at the Pi):
 
 ```bash
 curl -s http://print-bridge.local:631/printers/ | head    # CUPS answers
-PRINTHUB_PRINTING_PROVIDER=cups PRINTHUB_CUPS_URL=http://print-bridge.local:631 \
-  moon run api:dev web:dev
+PRINTHUB_PRINTING_PROVIDER=cups moon run api:dev web:dev
 ```
+
+Save `http://print-bridge.local:631` as the print server and register a printer for each queue.
 
 Do **not** set `PRINTHUB_CUPS_SIMULATED` here: these are the real printers. In the UI both printers must appear without the "Simulada" badge, with the capabilities CUPS reports (color only on the CP1215).
 

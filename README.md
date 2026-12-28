@@ -46,8 +46,7 @@ All are optional environment variables.
 | `PRINTHUB_API_ADDR` | `localhost:8080` | Address the API listens on |
 | `PRINTHUB_DATA_DIR` | `data` (relative to `apps/api` when run by moon) | Directory of the SQLite database `printhub.db`; created with `0700` |
 | `PRINTHUB_MAX_UPLOAD_MB` | `50` | Largest PDF accepted, in MiB |
-| `PRINTHUB_PRINTING_PROVIDER` | `mock` | `mock` (simulated demo printers) or `cups` |
-| `PRINTHUB_CUPS_URL` | — | CUPS server for the `cups` provider, e.g. `http://localhost:6631` |
+| `PRINTHUB_PRINTING_PROVIDER` | `mock` | `mock` (a simulated print server) or `cups` (a real one). Its address is saved in the database, not here |
 | `PRINTHUB_CUPS_SIMULATED` | `false` | Marks every CUPS printer as simulated; set it for the development CUPS container |
 | `PRINTHUB_LOG_LEVEL` | `info` | `debug` also logs successful `GET` requests, which are mostly the web app polling |
 | `PRINTHUB_COOKIE_SECURE` | `false` | Set to `true` whenever the API is served over HTTPS, so the session cookie is HTTPS-only |
@@ -63,12 +62,12 @@ It needs Docker.
 ```bash
 moon run api:cups-up            # development CUPS with virtual queues on http://localhost:6631
 moon run api:test-integration   # IPP integration tests against it
-PRINTHUB_PRINTING_PROVIDER=cups PRINTHUB_CUPS_URL=http://localhost:6631 PRINTHUB_CUPS_SIMULATED=true \
+PRINTHUB_PRINTING_PROVIDER=cups PRINTHUB_CUPS_SIMULATED=true \
   moon run api:dev web:dev
 moon run api:cups-down
 ```
 
-The virtual queues print to `/dev/null`. See [docs/learning/infra/ipp-and-cups.md](docs/learning/infra/ipp-and-cups.md).
+Then save `http://localhost:6631` as the print server and register a printer for each queue ([API](docs/architecture.md#api)). The virtual queues print to `/dev/null`. See [docs/learning/infra/ipp-and-cups.md](docs/learning/infra/ipp-and-cups.md).
 
 ## Test
 

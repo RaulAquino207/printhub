@@ -45,7 +45,7 @@ Two layers with separate responsibilities:
 | Created | `201` + `Location: /api/v1/jobs/{id}` | The job |
 | Not multipart | `400` | `invalid_request` |
 | File over the limit (default 50 MiB, `PRINTHUB_MAX_UPLOAD_MB`) | `413` | `file_too_large` |
-| Not a PDF, missing fields, unknown or offline printer, unsupported options | `422` | `validation_failed` + `fields` |
+| Not a PDF, missing fields, unknown or unavailable printer (also when it changed during the upload), unsupported options | `422` | `validation_failed` + `fields` |
 
 ## 4. Example from our project
 
@@ -107,10 +107,11 @@ If the process dies between storing the file and saving the job, an orphan file 
 moon run api:test   # document storage + handler tests (order, validation, 413, cleanup, filenames)
 
 OPTS='{"copies":1,"colorMode":"monochrome","paperSize":"A4","orientation":"portrait","duplex":false,"pageRanges":""}'
-curl -s -X POST localhost:8080/api/v1/jobs -F printerId=mono-laser -F "options=$OPTS" -F "file=@teste.pdf"
+# PRINTER: the ID of a registered printer that is online
+curl -s -X POST localhost:8080/api/v1/jobs -F printerId=$PRINTER -F "options=$OPTS" -F "file=@teste.pdf"
 # 201 with the queued job; the file appears as apps/api/data/documents/<id>.pdf (mode 600)
 
 echo '<html></html>' > fake.pdf
-curl -s -X POST localhost:8080/api/v1/jobs -F printerId=mono-laser -F "options=$OPTS" -F "file=@fake.pdf"
+curl -s -X POST localhost:8080/api/v1/jobs -F printerId=$PRINTER -F "options=$OPTS" -F "file=@fake.pdf"
 # 422 {"field":"file","reason":"not_pdf"}, nothing stored
 ```

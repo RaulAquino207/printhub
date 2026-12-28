@@ -4,7 +4,7 @@ How the PrintHub API talks to a real print server, and how it is tested without 
 
 ## 1. The problem
 
-Simulated printers proved the application flow, but real printing goes through CUPS — on the Raspberry Pi next to the HP printers. The API must discover queues, read what each one supports, submit PDFs with the chosen options, follow jobs and cancel them, all over the network. And this has to be developed and tested before any hardware is available.
+Simulated printers proved the application flow, but real printing goes through CUPS — on the Raspberry Pi next to the HP printers. The API must list the queues, read what each one supports, submit PDFs with the chosen options, follow jobs and cancel them, all over the network. And this has to be developed and tested before any hardware is available.
 
 ## 2. The theory
 
@@ -24,7 +24,7 @@ Simulated printers proved the application flow, but real printing goes through C
 
 | PrintHub need | IPP operation | Mapping |
 |---|---|---|
-| Printers | `CUPS-Get-Printers` | queue name → printer ID (stable), `printer-info` → name, `printer-make-and-model` → model |
+| Queues | `CUPS-Get-Printers` | `printer-name` → queue name, `printer-info` → description, `printer-make-and-model` → model |
 | Status | `Get-Printer-Attributes` | online if `printer-is-accepting-jobs` and `printer-state` ≠ stopped |
 | Capabilities | `Get-Printer-Attributes` | `*-supported` attributes; unknown media ignored; monochrome always available |
 | Submit | `Print-Job` | document streamed after the IPP message; options → `copies`, `print-color-mode`, `media`, `orientation-requested`, `sides`, `page-ranges` |
@@ -33,7 +33,7 @@ Simulated printers proved the application flow, but real printing goes through C
 
 Each call has a 10-second deadline, except the upload, which only follows the request context.
 
-**Selection** (`cmd/printhub-api`): `PRINTHUB_PRINTING_PROVIDER=mock|cups`. With `cups`, `PRINTHUB_CUPS_URL` points at the server and the queues are discovered at startup. `PRINTHUB_CUPS_SIMULATED=true` marks every printer as simulated — mandatory for the development container, so the UI never presents its queues as real hardware.
+**Selection** (`cmd/printhub-api`): `PRINTHUB_PRINTING_PROVIDER=mock|cups`. The server address is saved in the database (`PUT /api/v1/print-server`) and reaches the provider in every call, so changing it needs no restart and the API starts with the server off. The user registers each printer and links it to a queue. CUPS ignores case in queue names, so PrintHub does too. `PRINTHUB_CUPS_SIMULATED=true` marks every printer as simulated — mandatory for the development container, so the UI never presents its queues as real hardware.
 
 **Development CUPS** (`deploy/dev`): a Debian container with CUPS and three virtual queues writing to `/dev/null`, defined by minimal PPDs that accept PDF without any filter:
 
@@ -82,19 +82,18 @@ What CUPS recorded for a PrintHub job (`ipptool … get-job-attributes.test` ins
 | `phin1x/go-ipp` | Higher-level API, but unmaintained since 2020 |
 | libcups via cgo | The reference implementation, but cgo would undo the pure-Go build |
 | IPP Everywhere directly to printers | Modern printers speak IPP natively; the HP M1132 and CP1215 do not, so a CUPS host with drivers stays necessary |
-| Static printer list in configuration | Explicit, but duplicates what CUPS already knows; discovery uses queue names, which are stable |
-
-Limitation: printers are discovered once at startup; adding a CUPS queue requires restarting the API.
+| One printer per queue, created automatically | Nothing to register, but the printer has no name of its own, disappears when the server is off, and the API could not start without CUPS |
+| Static printer list in configuration | Explicit, but every change needs a restart |
 
 ## 6. How to validate
 
 ```bash
 moon run api:cups-up                 # dev CUPS on http://localhost:6631 (web UI there too)
-moon run api:test-integration        # discovery, capabilities, print, cancel, errors against real CUPS
+moon run api:test-integration        # queues, capabilities, print, cancel, errors against real CUPS
 moon run api:test                    # unit tests with a fake IPP server, no Docker needed
 
-PRINTHUB_PRINTING_PROVIDER=cups PRINTHUB_CUPS_URL=http://localhost:6631 PRINTHUB_CUPS_SIMULATED=true \
-  moon run api:dev web:dev           # the UI lists the virtual queues, marked "Simulada"
+PRINTHUB_PRINTING_PROVIDER=cups PRINTHUB_CUPS_SIMULATED=true \
+  moon run api:dev web:dev           # save http://localhost:6631 as the print server, then register the queues
 
 docker exec printhub-dev-cups lpstat -W all -o   # jobs as CUPS sees them
 moon run api:cups-down

@@ -46,7 +46,7 @@ A submission interrupted by shutdown stays `processing` and is failed as `interr
 
 **Orphan documents** (an upload stored but its job never saved, e.g. a crash in between) are removed by `CleanDocuments` before the HTTP server starts, so it never races with an upload.
 
-**The mock provider** keeps no goroutines: a job's state is computed from the time elapsed since submission, behind a mutex, with an injectable clock. Demo timing: 2 s pending, 5 s printing. "Laser com defeito" fails every job.
+**The mock provider** keeps no goroutines: a job's state is computed from the time elapsed since submission, behind a mutex, with an injectable clock. Demo timing: 2 s pending, 5 s printing. The queue `mock-faulty` fails every job.
 
 ## 4. Example from our project
 
@@ -110,11 +110,12 @@ Tests drive the worker deterministically: real SQLite, real document storage and
 go -C apps/api test -race ./internal/worker ./internal/printing/mock
 
 OPTS='{"copies":1,"colorMode":"monochrome","paperSize":"A4","orientation":"portrait","duplex":false,"pageRanges":""}'
-ID=$(curl -s -X POST localhost:8080/api/v1/jobs -F printerId=mono-laser -F "options=$OPTS" -F file=@teste.pdf | jq -r .id)
+# PRINTER: the ID of a registered printer linked to mock-mono
+ID=$(curl -s -X POST localhost:8080/api/v1/jobs -F printerId=$PRINTER -F "options=$OPTS" -F file=@teste.pdf | jq -r .id)
 watch -n1 "curl -s localhost:8080/api/v1/jobs/$ID | jq -r '.status'"
 # queued → submitted → printing → completed in about 7 s; the document disappears from data/documents
 
-# printerId=faulty-laser          → failed, printer_error
+# a printer linked to mock-faulty → failed, printer_error
 # POST /api/v1/jobs/$ID/cancel    → cancelled (or 409 once finished)
 # restart the API while a job is submitted → failed, provider_lost_job (the mock forgot it)
 ```
