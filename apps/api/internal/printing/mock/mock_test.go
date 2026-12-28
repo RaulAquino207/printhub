@@ -22,17 +22,21 @@ func TestInspect(t *testing.T) {
 		Queue:        printer.Queue{Name: "q", Model: "M"},
 		Status:       printer.StatusOffline,
 		Capabilities: printer.Capabilities{MaxCopies: 5},
-	})
+	}, Printer{Queue: printer.Queue{Name: "Área"}})
 
 	got, err := p.Inspect(ctx, printer.Destination{Queue: "q"})
 	if err != nil || got.Status != printer.StatusOffline || got.Model != "M" || got.Capabilities.MaxCopies != 5 {
 		t.Errorf("Inspect(q) = %+v, %v", got, err)
 	}
-	if _, err := p.Inspect(ctx, printer.Destination{Queue: "Q"}); err != nil {
-		t.Errorf("Inspect(Q) err = %v; case does not matter", err)
+	for _, queue := range []string{"Q", "ÁREA"} { // see printer.QueueKey
+		if _, err := p.Inspect(ctx, printer.Destination{Queue: queue}); err != nil {
+			t.Errorf("Inspect(%s) err = %v; case does not matter", queue, err)
+		}
 	}
-	if _, err := p.Inspect(ctx, printer.Destination{Queue: "missing"}); !errors.Is(err, printing.ErrQueueNotFound) {
-		t.Errorf("Inspect(missing) err = %v, want ErrQueueNotFound", err)
+	for _, queue := range []string{"missing", "área"} {
+		if _, err := p.Inspect(ctx, printer.Destination{Queue: queue}); !errors.Is(err, printing.ErrQueueNotFound) {
+			t.Errorf("Inspect(%s) err = %v, want ErrQueueNotFound", queue, err)
+		}
 	}
 }
 
