@@ -39,7 +39,7 @@ Tailscale limits who can *reach* PrintHub, but every device on the tailnet (and 
 | CSRF | every non-GET `/api/v1` request needs an allowed `Origin` **and** `X-Requested-With` (`403 csrf_rejected`) |
 | Attribution | each job stores the username that created it |
 
-**Web** (`components/session-provider.tsx`, `app/entrar`):
+**Web** (`features/auth/session-provider.tsx`, `app/entrar`):
 
 - The cookie is `HttpOnly` and belongs to the API host, so the web cannot read it; it asks `GET /api/v1/auth/me` instead.
 - `SessionProvider` holds the session state and redirects signed-out visitors to `/entrar?next=<path>`; `SessionGate` renders pages only for signed-in users. This is navigation convenience — the API enforces access on every request.

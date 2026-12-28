@@ -8,6 +8,7 @@ fileGroups:
   sources:
     - "app/**/*"
     - "components/**/*"
+    - "features/**/*"
     - "hooks/**/*"
     - "lib/**/*"
     - "public/**/*"

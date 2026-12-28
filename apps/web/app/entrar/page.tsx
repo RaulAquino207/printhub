@@ -2,7 +2,7 @@ import { Suspense } from "react"
 import type { Metadata } from "next"
 
 import { PageHeader } from "@/components/page-header"
-import { SignInForm } from "@/components/sign-in-form"
+import { SignInForm } from "@/features/auth/sign-in-form"
 
 export const metadata: Metadata = {
   title: "Entrar",

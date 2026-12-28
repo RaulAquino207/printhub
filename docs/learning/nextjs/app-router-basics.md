@@ -22,10 +22,10 @@ The web needs shared chrome (header, navigation) around several pages, a way to 
 apps/web/app/
 ├── layout.tsx        Server — html/body, fonts, theme, SiteHeader, <main>
 ├── page.tsx          Server — "Nova impressão"  (/)
-└── fila/page.tsx     Server — "Fila de impressão" (/fila)
-apps/web/components/
+├── fila/page.tsx     Server — "Fila de impressão" (/fila)
 ├── site-header.tsx   Server — brand + nav + API status, responsive layout
-├── main-nav.tsx      Client — needs usePathname() for the active link
+└── main-nav.tsx      Client — needs usePathname() for the active link
+apps/web/components/
 ├── api-status.tsx    Client — polls the API with useEffect
 ├── page-header.tsx   Server — title + description
 └── empty-state.tsx   Server — icon + message
@@ -35,7 +35,7 @@ Only the two components that need browser features are Client Components; everyt
 
 ## 4. Example from our project
 
-`main-nav.tsx` is a Client Component because it reads the current URL:
+`app/main-nav.tsx` is a Client Component because it reads the current URL:
 
 ```tsx
 "use client"

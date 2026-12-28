@@ -1,8 +1,8 @@
 import Link from "next/link"
 
 import { ApiStatus } from "@/components/api-status"
-import { MainNav } from "@/components/main-nav"
-import { UserMenu } from "@/components/user-menu"
+import { MainNav } from "@/app/main-nav"
+import { UserMenu } from "@/features/auth/user-menu"
 
 export function SiteHeader() {
   return (

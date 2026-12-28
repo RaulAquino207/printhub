@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, UNAUTHENTICATED_EVENT } from "@/lib/api"
-import { fetchMe, logout, type User } from "@/lib/auth"
+import { fetchMe, logout, type User } from "@/features/auth/auth"
 
 export const SIGN_IN_PATH = "/entrar"
 

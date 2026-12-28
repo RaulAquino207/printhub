@@ -4,13 +4,13 @@ import { useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { CircleAlert } from "lucide-react"
 
-import { useSession } from "@/components/session-provider"
+import { useSession } from "@/features/auth/session-provider"
 import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ApiError } from "@/lib/api"
-import { login, safeNext } from "@/lib/auth"
+import { login, safeNext } from "@/features/auth/auth"
 
 export function SignInForm() {
   const session = useSession()

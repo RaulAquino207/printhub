@@ -1,4 +1,4 @@
-import { NewPrintJob } from "@/components/new-print-job"
+import { NewPrintJob } from "@/features/jobs/new-print-job"
 import { PageHeader } from "@/components/page-header"
 
 export default function NewPrintJobPage() {

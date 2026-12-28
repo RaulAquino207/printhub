@@ -20,12 +20,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import type { PrintOptions } from "@/lib/jobs"
+import type { PrintOptions } from "@/features/jobs/jobs"
 import type {
   ColorMode,
   Orientation,
   PrinterCapabilities,
-} from "@/lib/printers"
+} from "@/features/printers/printers"
 
 export const colorModeLabels: Record<ColorMode, string> = {
   color: "Colorida",

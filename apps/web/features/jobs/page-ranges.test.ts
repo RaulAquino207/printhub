@@ -4,7 +4,7 @@ import {
   exceedsPageCount,
   parsePageRanges,
   selectedPages,
-} from "@/lib/page-ranges"
+} from "@/features/jobs/page-ranges"
 
 describe("parsePageRanges", () => {
   it.each([

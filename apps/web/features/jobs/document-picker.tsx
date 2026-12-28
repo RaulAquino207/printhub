@@ -4,9 +4,9 @@ import { useRef, useState } from "react"
 import { FileImage, FileText, FileUp, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { ACCEPTED_TYPES, documentKind } from "@/lib/documents"
-import { MAX_UPLOAD_BYTES } from "@/lib/jobs"
-import { formatBytes } from "@/lib/messages"
+import { ACCEPTED_TYPES, documentKind } from "@/features/jobs/documents"
+import { MAX_UPLOAD_BYTES } from "@/features/jobs/jobs"
+import { formatBytes } from "@/features/jobs/messages"
 import { cn } from "@/lib/utils"
 
 const ERROR_ID = "document-picker-error"

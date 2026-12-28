@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { LogOut } from "lucide-react"
 
-import { useSession } from "@/components/session-provider"
+import { useSession } from "@/features/auth/session-provider"
 import { Button } from "@/components/ui/button"
 
 export function UserMenu() {

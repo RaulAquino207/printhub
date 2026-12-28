@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 
-import { JobStatusLabel } from "@/components/job-status-label"
-import { PrinterImage } from "@/components/printer-image"
+import { JobStatusLabel } from "@/features/jobs/job-status-label"
+import { PrinterImage } from "@/features/printers/printer-image"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { usePageVisible } from "@/hooks/use-page-visible"
@@ -16,13 +16,13 @@ import {
   isTerminal,
   type Job,
   type JobStatus,
-} from "@/lib/jobs"
+} from "@/features/jobs/jobs"
 import {
   failureMessage,
   formatBytes,
   formatTime,
   jobStatusLabels,
-} from "@/lib/messages"
+} from "@/features/jobs/messages"
 
 const POLL_INTERVAL_MS = 1000
 

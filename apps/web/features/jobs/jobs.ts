@@ -6,7 +6,7 @@ import {
   notifyUnauthenticated,
   toApiError,
 } from "@/lib/api"
-import type { ColorMode, Orientation } from "@/lib/printers"
+import type { ColorMode, Orientation } from "@/features/printers/printers"
 
 // Mirrors the API contract of /api/v1/jobs.
 

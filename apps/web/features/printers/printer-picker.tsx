@@ -3,18 +3,18 @@
 import { CircleAlert, CircleCheck, CircleHelp, Printer } from "lucide-react"
 
 import { EmptyState } from "@/components/empty-state"
-import { PrinterImage } from "@/components/printer-image"
+import { PrinterImage } from "@/features/printers/printer-image"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Skeleton } from "@/components/ui/skeleton"
-import type { usePrinters } from "@/hooks/use-printers"
+import type { usePrinters } from "@/features/printers/use-printers"
 import {
   describeCapabilities,
   type Printer as PrinterData,
   type PrinterStatus,
-} from "@/lib/printers"
+} from "@/features/printers/printers"
 import { cn } from "@/lib/utils"
 
 const HEADING_ID = "printer-picker-heading"
