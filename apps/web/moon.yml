@@ -47,8 +47,10 @@ tasks:
       - "@group(configs)"
       - "vitest.config.mts"
 
+  # next typegen writes next-env.d.ts, which is not in Git: without it, tsc
+  # fails on a fresh clone.
   typecheck:
-    command: "tsc --noEmit"
+    script: "next typegen && tsc --noEmit"
     inputs:
       - "@group(sources)"
       - "@group(configs)"
