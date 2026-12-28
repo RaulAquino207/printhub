@@ -100,7 +100,8 @@ describe("queueChoice", () => {
       { name: "mine", load: 1 },
       { name: "b", load: 2 },
     ]
-    expect(edit(queue("MINE", "1"), lifted).current?.name).toBe("mine")
+    // The model is not in the last list, so the form does not show it.
+    expect(edit(queue("MINE", "1"), lifted).current).toEqual({ name: "mine" })
     expect(edit(queue("MINE", "2"), []).current).toBeUndefined()
   })
 
@@ -247,6 +248,8 @@ describe("queueChoice", () => {
       expect(current?.name, label).toBe(
         link && !forbidden(link) ? link : undefined
       )
+      const inList = list?.queues.find((q) => sameQueue(q.name, link ?? ""))
+      expect(current?.model, label).toBe(current && inList?.model)
 
       if (selected === null) expect(value, label).toBeNull()
       else if (selected === NO_QUEUE) expect(value, label).toBe(NO_QUEUE)

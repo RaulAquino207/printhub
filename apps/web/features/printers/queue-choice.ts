@@ -18,7 +18,7 @@ export type RefusedQueue = { name: string; load: number }
 export type QueueChoice = {
   /** The chosen queue; null when the last choice is not allowed anymore. */
   value: string | null
-  /** The queue the edited printer is linked to. */
+  /** The queue the edited printer is linked to; `model` is from this list. */
   current?: { name: string; model?: string }
   free: Queue[]
   /** They belong to other printers. */
@@ -72,12 +72,11 @@ export function queueChoice({
   saving: boolean
 }): QueueChoice {
   const queues = list?.queues ?? []
-  const lastSeen = (name: string) => list?.seen.get(queueKey(name))
   const isLinkedToOther = ({ linkedPrinterId }: Queue) =>
     linkedPrinterId !== null && linkedPrinterId !== printer?.id
   // The last news of a queue counts, also when newer lists do not have it.
   const isTaken = (name: string) => {
-    const seen = lastSeen(name)
+    const seen = list?.seen.get(queueKey(name))
     const isRefused = refused.some(
       (r) => sameQueue(r.name, name) && !(seen && seen.load > r.load)
     )
@@ -88,7 +87,10 @@ export function queueChoice({
   // The link stays a choice when the server does not list the queue.
   const current =
     link && !isTaken(link)
-      ? { name: link, model: lastSeen(link)?.model }
+      ? {
+          name: link,
+          model: queues.find((q) => sameQueue(q.name, link))?.model,
+        }
       : undefined
   const free = queues.filter(
     ({ name }) => !isTaken(name) && !(current && sameQueue(name, current.name))
