@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { usePageVisible } from "@/hooks/use-page-visible"
-import { fetchJobs, type Job, type JobStatus } from "@/lib/jobs"
+import { fetchJobs, type Job, type JobStatus } from "@/features/jobs/jobs"
 
 /** Fast while jobs are moving, slow when the queue is idle. */
 const ACTIVE_POLL_MS = 2000

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 
-import { fetchPrinters, type Printer } from "@/lib/printers"
+import { fetchPrinters, type Printer } from "@/features/printers/printers"
 
 type State =
   | { status: "loading" }

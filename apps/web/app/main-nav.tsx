@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
-import { useSession } from "@/components/session-provider"
+import { useSession } from "@/features/auth/session-provider"
 import { cn } from "@/lib/utils"
 
 const items = [

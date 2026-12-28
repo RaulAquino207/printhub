@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 
 import { PageHeader } from "@/components/page-header"
-import { PrintQueue } from "@/components/print-queue"
+import { PrintQueue } from "@/features/jobs/print-queue"
 
 export const metadata: Metadata = {
   title: "Fila de impressão",

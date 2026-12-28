@@ -1,4 +1,4 @@
-import type { JobStatus } from "@/lib/jobs"
+import type { JobStatus } from "@/features/jobs/jobs"
 
 // pt-BR text for the stable codes the API returns.
 

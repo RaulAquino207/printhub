@@ -1,4 +1,4 @@
-import type { Orientation } from "@/lib/printers"
+import type { Orientation } from "@/features/printers/printers"
 
 /** Paper sizes in millimetres, portrait (width < height). */
 const paperMm: Record<string, { width: number; height: number }> = {

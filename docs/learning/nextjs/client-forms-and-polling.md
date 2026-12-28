@@ -18,14 +18,14 @@ The main screen must let someone pick a PDF, choose a printer and only the optio
 ## 3. The chosen solution
 
 ```text
-app/page.tsx                    Server Component: page header + <NewPrintJob />
-components/new-print-job.tsx    Client: owns file, printer, options, errors, progress, job
-├── document-picker.tsx         controlled: drag and drop + "Selecionar arquivo"
-├── printer-picker.tsx          controlled: radio list (offline printers disabled)
-├── print-options-form.tsx      controlled: only the capabilities of the selected printer
-└── job-status.tsx              after submit: polls GET /jobs/{id} every second
-lib/jobs.ts                     API contract, createJob (XHR with progress), fetchJob, cancelJob
-lib/messages.ts                 pt-BR text for status, failure and validation codes
+app/page.tsx                              Server Component: page header + <NewPrintJob />
+features/jobs/new-print-job.tsx           Client: owns file, printer, options, errors, progress, job
+├── features/jobs/document-picker.tsx     controlled: drag and drop + "Selecionar arquivo"
+├── features/printers/printer-picker.tsx  controlled: radio list (offline printers disabled)
+├── features/jobs/print-options-form.tsx  controlled: only the capabilities of the selected printer
+└── features/jobs/job-status.tsx          after submit: polls GET /jobs/{id} every second
+features/jobs/jobs.ts                     API contract, createJob (XHR with progress), fetchJob, cancelJob
+features/jobs/messages.ts                 pt-BR text for status, failure and validation codes
 ```
 
 Decisions:
@@ -38,7 +38,7 @@ Decisions:
 
 ## 4. Example from our project
 
-Derived state in `new-print-job.tsx`:
+Derived state in `features/jobs/new-print-job.tsx`:
 
 ```tsx
 const printerId = chosenPrinterId ?? available[0]?.id
@@ -47,7 +47,7 @@ const effectiveOptions =
   options ?? (printer ? defaultOptions(printer.capabilities) : null)
 ```
 
-Upload with progress in `lib/jobs.ts`:
+Upload with progress in `features/jobs/jobs.ts`:
 
 ```ts
 const xhr = new XMLHttpRequest()
@@ -59,7 +59,7 @@ xhr.upload.onprogress = (e) => {
 xhr.send(form) // FormData: printerId, options (JSON), file
 ```
 
-Polling with cleanup in `job-status.tsx`:
+Polling with cleanup in `features/jobs/job-status.tsx`:
 
 ```tsx
 useEffect(() => {

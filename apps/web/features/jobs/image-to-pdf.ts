@@ -1,6 +1,6 @@
-import { jpegToPdf } from "@/lib/pdf-writer"
-import type { Orientation } from "@/lib/printers"
-import { sheetPoints } from "@/lib/sheet"
+import { jpegToPdf } from "@/features/jobs/pdf-writer"
+import type { Orientation } from "@/features/printers/printers"
+import { sheetPoints } from "@/features/jobs/sheet"
 
 /** Longest side kept: A4 at 300 dpi. Larger photos only add bytes. */
 const MAX_SIDE = 3508

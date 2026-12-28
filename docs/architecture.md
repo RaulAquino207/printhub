@@ -43,9 +43,9 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | The simulated printers | `printing/mock` |
 | How PrintHub talks to CUPS | `printing/cups` |
 | A setting (environment variable) | `../cmd/printhub-api/main.go` and the README |
-| The new print job screen | `components/new-print-job.tsx` |
-| The print queue screen | `components/print-queue.tsx` |
-| The text or icon of a job status, or an error message | `lib/messages.ts`, `components/job-status-label.tsx` |
+| The new print job screen | `features/jobs/new-print-job.tsx` |
+| The print queue screen | `features/jobs/print-queue.tsx` |
+| The text or icon of a job status, or an error message | `features/jobs/messages.ts`, `features/jobs/job-status-label.tsx` |
 | Colors, spacing and fonts | `app/globals.css` |
 
 ## Components

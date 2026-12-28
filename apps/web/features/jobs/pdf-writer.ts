@@ -1,4 +1,4 @@
-import { fitOnSheet } from "@/lib/sheet"
+import { fitOnSheet } from "@/features/jobs/sheet"
 
 /**
  * Builds a one-page PDF showing a JPEG image fitted on a sheet.

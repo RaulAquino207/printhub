@@ -6,8 +6,8 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
-import { isTerminal, type JobStatus } from "@/lib/jobs"
-import { jobStatusLabels } from "@/lib/messages"
+import { isTerminal, type JobStatus } from "@/features/jobs/jobs"
+import { jobStatusLabels } from "@/features/jobs/messages"
 import { cn } from "@/lib/utils"
 
 const statusIcon: Record<JobStatus, { icon: LucideIcon; className: string }> = {

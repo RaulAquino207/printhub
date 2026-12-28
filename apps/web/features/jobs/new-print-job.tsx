@@ -3,32 +3,32 @@
 import { useState } from "react"
 import { CircleAlert } from "lucide-react"
 
-import { DocumentPicker } from "@/components/document-picker"
-import { DocumentPreview } from "@/components/document-preview"
-import { JobStatusPanel } from "@/components/job-status"
+import { DocumentPicker } from "@/features/jobs/document-picker"
+import { DocumentPreview } from "@/features/jobs/document-preview"
+import { JobStatusPanel } from "@/features/jobs/job-status"
 import {
   colorModeLabels,
   defaultOptions,
   orientationLabels,
   paperSizeLabels,
   PrintOptionsForm,
-} from "@/components/print-options-form"
-import { PrinterPicker } from "@/components/printer-picker"
+} from "@/features/jobs/print-options-form"
+import { PrinterPicker } from "@/features/printers/printer-picker"
 import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Progress, ProgressLabel } from "@/components/ui/progress"
-import { usePrinters } from "@/hooks/use-printers"
+import { usePrinters } from "@/features/printers/use-printers"
 import { ApiError } from "@/lib/api"
 import {
   createJob,
   MAX_UPLOAD_BYTES,
   type Job,
   type PrintOptions,
-} from "@/lib/jobs"
-import { documentKind, type DocumentKind } from "@/lib/documents"
-import { imageToPdf } from "@/lib/image-to-pdf"
-import { fieldMessage, formatBytes } from "@/lib/messages"
-import { exceedsPageCount, parsePageRanges } from "@/lib/page-ranges"
+} from "@/features/jobs/jobs"
+import { documentKind, type DocumentKind } from "@/features/jobs/documents"
+import { imageToPdf } from "@/features/jobs/image-to-pdf"
+import { fieldMessage, formatBytes } from "@/features/jobs/messages"
+import { exceedsPageCount, parsePageRanges } from "@/features/jobs/page-ranges"
 
 type Errors = Record<string, string>
 

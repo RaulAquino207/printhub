@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { fitOnSheet, sheetAspect, sheetPoints } from "@/lib/sheet"
+import { fitOnSheet, sheetAspect, sheetPoints } from "@/features/jobs/sheet"
 
 describe("sheetPoints", () => {
   it("returns A4 in points, swapped for landscape", () => {

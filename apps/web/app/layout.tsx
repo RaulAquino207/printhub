@@ -2,8 +2,8 @@ import type { Metadata } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
 
 import "./globals.css"
-import { SessionGate, SessionProvider } from "@/components/session-provider"
-import { SiteHeader } from "@/components/site-header"
+import { SessionGate, SessionProvider } from "@/features/auth/session-provider"
+import { SiteHeader } from "@/app/site-header"
 import { ThemeProvider } from "@/components/theme-provider"
 import { cn } from "@/lib/utils"
 

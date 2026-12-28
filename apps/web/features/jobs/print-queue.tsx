@@ -5,16 +5,20 @@ import Link from "next/link"
 import { CircleAlert, History, Inbox } from "lucide-react"
 
 import { EmptyState } from "@/components/empty-state"
-import { JobStatusLabel } from "@/components/job-status-label"
-import { PrinterImage } from "@/components/printer-image"
+import { JobStatusLabel } from "@/features/jobs/job-status-label"
+import { PrinterImage } from "@/features/printers/printer-image"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { usePrintQueue } from "@/hooks/use-print-queue"
+import { usePrintQueue } from "@/features/jobs/use-print-queue"
 import { ApiError } from "@/lib/api"
-import { cancelJob, isCancellable, type Job } from "@/lib/jobs"
-import { failureMessage, formatBytes, formatWhen } from "@/lib/messages"
+import { cancelJob, isCancellable, type Job } from "@/features/jobs/jobs"
+import {
+  failureMessage,
+  formatBytes,
+  formatWhen,
+} from "@/features/jobs/messages"
 
 export function PrintQueue() {
   const queue = usePrintQueue()

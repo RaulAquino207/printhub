@@ -1,7 +1,7 @@
 import Image from "next/image"
 import { Printer } from "lucide-react"
 
-import { printerImage } from "@/lib/printer-images"
+import { printerImage } from "@/features/printers/printer-images"
 import { cn } from "@/lib/utils"
 
 const sizes = {

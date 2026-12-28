@@ -1,8 +1,8 @@
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs"
 import { describe, expect, it } from "vitest"
 
-import { jpegToPdf } from "@/lib/pdf-writer"
-import { sheetPoints } from "@/lib/sheet"
+import { jpegToPdf } from "@/features/jobs/pdf-writer"
+import { sheetPoints } from "@/features/jobs/sheet"
 
 // Not a decodable image: these tests check the PDF structure, not the pixels.
 const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9])
