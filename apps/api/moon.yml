@@ -33,6 +33,15 @@ tasks:
     inputs:
       - "@group(sources)"
 
+  # Checks which package may import which (docs/adr/0004).
+  imports:
+    command: "go tool -modfile golangci-lint.mod golangci-lint run"
+    inputs:
+      - "@group(sources)"
+      - ".golangci.yml"
+      - "golangci-lint.mod"
+      - "golangci-lint.sum"
+
   # Tests that need the development CUPS container (see cups-up).
   test-integration:
     command: "go test -tags integration -count 1 ./internal/printing/cups/..."

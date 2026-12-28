@@ -30,6 +30,7 @@
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "dependency-cruiser": "18.9.1",
     "eslint": "^9",
     "eslint-config-next": "16.5.3",
     "prettier": "^3.9.10",

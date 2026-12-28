@@ -62,6 +62,14 @@ tasks:
       - "@group(sources)"
       - "@group(configs)"
 
+  # Checks which folder may import which (docs/adr/0004).
+  imports:
+    command: "depcruise app components features hooks lib"
+    inputs:
+      - "@group(sources)"
+      - "@group(configs)"
+      - ".dependency-cruiser.cjs"
+
   format:
     command: 'prettier --check "**/*.{ts,tsx}"'
     inputs:

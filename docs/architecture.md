@@ -22,7 +22,7 @@ flowchart LR
   P -->|"IPP"| C["CUPS<br/>Raspberry Pi (Planned)"]
 ```
 
-Subjects never import `httpapi` or `store`; only `store` writes SQL. `cmd/printhub-api` creates the parts and connects them.
+Subjects never import `httpapi` or `store`; only `store` writes SQL. `cmd/printhub-api` creates the parts and connects them. In the web, `features/<subject>/` holds each subject, `app/` only connects them to routes, and `components/`, `hooks/` and `lib/` know no subject. `moon run :imports` checks these rules ([ADR 0004](adr/0004-architecture-import-checks.md)).
 
 The web and the API are separate applications in one monorepo. They are developed, built and (later) deployed independently ([ADR 0002](adr/0002-separate-frontend-and-api-deployments.md)) and talk over HTTP across origins ([ADR 0003](adr/0003-subdomain-routing-and-cors.md)).
 
