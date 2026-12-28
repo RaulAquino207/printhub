@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -23,27 +22,6 @@ import (
 	"github.com/RaulAquino207/printhub/apps/api/internal/job"
 	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
 )
-
-// JobStore reads jobs. *store.Store satisfies it.
-type JobStore interface {
-	GetJob(ctx context.Context, id job.ID) (*job.Job, error)
-	ListJobs(ctx context.Context, statuses []job.Status, limit int) ([]*job.Job, error)
-}
-
-// JobRunner is the background worker as seen by HTTP handlers.
-// *worker.Worker satisfies it.
-type JobRunner interface {
-	// Cancel cancels a job; the error matches job.ErrInvalidTransition when
-	// the job can no longer be cancelled.
-	Cancel(ctx context.Context, id job.ID) (*job.Job, error)
-}
-
-// DocumentStore keeps uploaded files. *document.Storage satisfies it.
-type DocumentStore interface {
-	Save(id string, r io.Reader) (int64, error)
-	Remove(id string) error
-	MaxBytes() int64
-}
 
 const (
 	// maxFieldBytes bounds the non-file form fields (printerId, options).

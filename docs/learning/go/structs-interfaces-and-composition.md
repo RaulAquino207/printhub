@@ -23,12 +23,12 @@ The API must list printers whose live state (status, capabilities) comes from a 
 ```text
 internal/printer          domain types + Registry + the Provider interface it consumes
 internal/printing/mock    a simulated provider (does not import any interface)
-internal/httpapi          HTTP handlers + the PrinterDirectory interface they consume
+internal/httpapi          HTTP handlers; they use *printer.Registry directly
 cmd/printhub-api          wires mock.Demo() → printer.NewRegistry → httpapi.NewRouter
 ```
 
-- `printer.Provider` has only the two methods the registry needs (`Status`, `Capabilities`). Job submission and cancellation will be defined by the job package when it needs them.
-- `httpapi.PrinterDirectory` describes what handlers need (`List`, `Get`); `*printer.Registry` satisfies it, and tests use a `fakeDirectory`.
+- `printer.Provider` has only the two methods the registry needs (`Status`, `Capabilities`). Submitting and cancelling are in `worker.Provider`, next to the code that uses them.
+- An interface needs a reason, such as two implementations (CUPS and simulated) or an import that is not allowed. The handlers have neither: they receive the concrete types, and their tests use the real ones on a temporary database (`internal/httpapi/env_test.go`).
 - Handlers are methods on a `server` struct holding their dependencies, built from an explicit `Dependencies` struct passed by `main`.
 - The JSON contract uses dedicated response structs, separate from the domain, so renaming a domain field cannot silently change the API.
 

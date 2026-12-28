@@ -11,13 +11,6 @@ import (
 	"github.com/RaulAquino207/printhub/apps/api/internal/auth"
 )
 
-// Authenticator checks credentials and sessions. *auth.Service satisfies it.
-type Authenticator interface {
-	Login(ctx context.Context, username, password string) (string, auth.User, error)
-	Authenticate(ctx context.Context, token string) (auth.User, error)
-	Logout(ctx context.Context, token string) error
-}
-
 const (
 	sessionCookie  = "printhub_session"
 	maxLoginBytes  = 4 << 10

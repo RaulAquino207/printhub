@@ -9,7 +9,12 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/RaulAquino207/printhub/apps/api/internal/auth"
+	"github.com/RaulAquino207/printhub/apps/api/internal/document"
 	"github.com/RaulAquino207/printhub/apps/api/internal/job"
+	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
+	"github.com/RaulAquino207/printhub/apps/api/internal/store"
+	"github.com/RaulAquino207/printhub/apps/api/internal/worker"
 )
 
 // Dependencies are everything the HTTP layer needs, passed explicitly by main.
@@ -18,12 +23,12 @@ type Dependencies struct {
 	// CORSOrigins lists the browser origins allowed to call the API
 	// cross-origin (e.g. the web app).
 	CORSOrigins []string
-	Printers    PrinterDirectory
-	Store       JobStore
+	Printers    *printer.Registry
+	Store       *store.Store
 	Jobs        *job.Service
-	Documents   DocumentStore
-	Worker      JobRunner
-	Auth        Authenticator
+	Documents   *document.Storage
+	Worker      *worker.Worker
+	Auth        *auth.Service
 	// CookieSecure marks the session cookie HTTPS-only. Enable it whenever
 	// the API is served over HTTPS (always, outside local development).
 	CookieSecure bool
@@ -33,12 +38,12 @@ type Dependencies struct {
 // are methods on *server.
 type server struct {
 	logger       *slog.Logger
-	printers     PrinterDirectory
-	store        JobStore
+	printers     *printer.Registry
+	store        *store.Store
 	jobs         *job.Service
-	documents    DocumentStore
-	worker       JobRunner
-	auth         Authenticator
+	documents    *document.Storage
+	worker       *worker.Worker
+	auth         *auth.Service
 	cookieSecure bool
 }
 
