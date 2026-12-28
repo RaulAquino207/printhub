@@ -5,6 +5,7 @@ import {
   NO_QUEUE,
   queueChoice,
   queueKey,
+  queueList,
   sameQueue,
   type QueueList,
   type RefusedQueue,
@@ -21,11 +22,12 @@ function queue(name: string, linkedPrinterId: string | null = null): Queue {
 }
 
 function list(load: number, ...queues: Queue[]): QueueList {
-  return { reachable: true, simulated: false, queues, load }
+  return queueList({ reachable: true, simulated: false, queues }, load)
 }
 
-function unreachable(load: number): QueueList {
-  return { ...list(load), reachable: false }
+function unreachable(load: number, before?: QueueList): QueueList {
+  const answer = { reachable: false, simulated: false, queues: [] }
+  return queueList(answer, load, before)
 }
 
 const registering = { selected: NO_QUEUE, refused: [], saving: false }
@@ -80,6 +82,33 @@ describe("queueChoice", () => {
     expect(after(list(2, queue("A")))).toEqual({
       value: null, // The visitor chooses it again.
       free: [queue("A")],
+      taken: [],
+    })
+  })
+
+  it("keeps a queue as last seen when newer lists do not have it", () => {
+    const edit = (seen: Queue, refused: RefusedQueue[]) =>
+      queueChoice({
+        printer,
+        selected: null,
+        refused,
+        saving: false,
+        list: unreachable(3, list(2, seen)),
+      })
+    // "mine" was refused and then confirmed as the link; "b" was refused later.
+    const lifted = [
+      { name: "mine", load: 1 },
+      { name: "b", load: 2 },
+    ]
+    expect(edit(queue("MINE", "1"), lifted).current?.name).toBe("mine")
+    expect(edit(queue("MINE", "2"), []).current).toBeUndefined()
+  })
+
+  it("shows two spellings of one queue as one", () => {
+    const both = list(1, queue("b"), queue("B"))
+    expect(queueChoice({ ...registering, selected: "B", list: both })).toEqual({
+      value: "b",
+      free: [queue("b")],
       taken: [],
     })
   })
@@ -139,7 +168,7 @@ describe("queueChoice", () => {
     ).toEqual({ value: "B", free: [queue("B")], taken: [] })
   })
 
-  it("only offers what the API can accept, in any combination", () => {
+  it("only offers what the API can accept, after any lists and refusals", () => {
     const random = generator(20261228)
     const pick = <T>(values: T[]) =>
       values[Math.floor(random() * values.length)]
@@ -147,59 +176,74 @@ describe("queueChoice", () => {
     const seen = { lost: 0, refused: 0, lifted: 0, current: 0, unlisted: 0 }
 
     for (let i = 0; i < 2000; i++) {
-      // The server has each queue once, in one spelling.
-      const queues = pool
-        .filter(() => random() < 0.5)
-        .filter((n, at, all) => all.findIndex((m) => sameQueue(m, n)) === at)
-        .map((name) => queue(name, pick([null, null, "1", "2"])))
-      const input = {
-        list: pick([undefined, unreachable(2), list(2, ...queues)]),
-        printer: pick([
-          undefined,
-          { id: "1", queueName: null },
-          { id: "1", queueName: pick(pool) },
-        ]),
-        selected: pick<string | null>([null, NO_QUEUE, ...pool]),
-        refused: pool
-          .filter(() => random() < 0.2)
-          .map((name): RefusedQueue => ({ name, load: pick([1, 2, 3]) })),
-        saving: random() < 0.3,
-      }
-      const { value, current, free, taken, unlisted } = queueChoice(input)
-      const { selected, refused, saving } = input
-      const label = JSON.stringify(input)
+      const printer = pick([
+        undefined,
+        { id: "1", queueName: null },
+        { id: "1", queueName: pick(pool) },
+      ])
+      // What the API said last of each queue, by key.
+      const taken = new Map<string, boolean>()
+      const refusedAt = new Map<string, number>()
+      const refused: RefusedQueue[] = []
+      let list: QueueList | undefined
+      let load = 1
+      const events: unknown[] = []
 
-      // What the API would say, by key.
-      const listed = new Map(
-        input.list?.queues.map((q) => [queueKey(q.name), q])
-      )
-      const forbidden = (name: string) => {
-        const owner = listed.get(queueKey(name))?.linkedPrinterId
-        if (owner && owner !== input.printer?.id) return true
-        const last = Math.max(
-          ...refused.filter((r) => sameQueue(r.name, name)).map((r) => r.load)
+      for (let step = Math.floor(random() * 6); step > 0; step--) {
+        if (random() < 0.4) {
+          const name = pick(pool)
+          refused.push({ name, load })
+          refusedAt.set(queueKey(name), load)
+          taken.set(queueKey(name), true)
+          events.push({ refused: name, load })
+          // Without a new load, the next list is from before the refusal.
+          if (random() < 0.8) load++
+          continue
+        }
+        const owner = new Map(
+          pool.map((n) => [queueKey(n), pick([null, null, "1", "2"])])
         )
-        return listed.has(queueKey(name)) ? last >= 2 : last > 0
+        const queues = pool
+          .filter(() => random() < 0.4)
+          .map((n) => queue(n, owner.get(queueKey(n))))
+        const reachable = queues.length > 0
+        list = queueList({ reachable, simulated: false, queues }, load, list)
+        for (const { name, linkedPrinterId } of queues) {
+          const key = queueKey(name)
+          if ((refusedAt.get(key) ?? 0) >= load) continue
+          taken.set(
+            key,
+            linkedPrinterId !== null && linkedPrinterId !== printer?.id
+          )
+        }
+        events.push({ queues, load })
+        load++
       }
+      const selected = pick<string | null>([null, NO_QUEUE, ...pool])
+      const saving = random() < 0.3
+      const choice = queueChoice({ list, printer, selected, refused, saving })
+      const { value, current, free, unlisted } = choice
+      const label = JSON.stringify({ printer, events, selected, saving })
+      const forbidden = (name: string) => taken.get(queueKey(name)) ?? false
 
       const offered = [...(current ? [current.name] : []), ...names(free)]
       const options = [...offered, ...(unlisted ? [unlisted] : [])]
       expect(offered.filter(forbidden), label).toEqual([])
       expect(new Set(options.map(queueKey)).size, label).toBe(options.length)
-      // Nothing in the list disappears from the screen.
+      // Nothing in the list disappears from the screen, or is there twice.
+      const linked = current ? [queueKey(current.name)] : []
+      const shown = [...names(free), ...names(choice.taken)].map(queueKey)
+      const listed = new Set(names(list?.queues ?? []).map(queueKey))
+      expect(shown.toSorted(), label).toEqual(
+        [...listed].filter((key) => !linked.includes(key)).toSorted()
+      )
+      expect(names(choice.taken).every(forbidden), label).toBe(true)
       expect(
-        [...listed.keys()].filter(
-          (key) => ![...offered, ...names(taken)].map(queueKey).includes(key)
-        ),
-        label
-      ).toEqual([])
-      expect(names(taken).every(forbidden), label).toBe(true)
-      expect(
-        taken.every((q) => q.linkedPrinterName),
+        choice.taken.every((q) => q.linkedPrinterName),
         label
       ).toBe(true)
 
-      const link = input.printer?.queueName
+      const link = printer?.queueName
       expect(current?.name, label).toBe(
         link && !forbidden(link) ? link : undefined
       )

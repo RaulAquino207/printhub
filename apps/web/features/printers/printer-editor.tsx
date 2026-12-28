@@ -44,6 +44,7 @@ import {
 import {
   NO_QUEUE,
   queueChoice,
+  queueList,
   sameQueue,
   type QueueList,
   type RefusedQueue,
@@ -112,13 +113,13 @@ function PrinterForm({
   onSavingChange: (saving: boolean) => void
 }) {
   const loads = useRef(0)
-  const loadQueues = useCallback(
-    async (signal: AbortSignal): Promise<QueueList> => {
-      const load = ++loads.current
-      return { ...(await fetchQueues(signal)), load }
-    },
-    []
-  )
+  const lastList = useRef<QueueList>(undefined)
+  const loadQueues = useCallback(async (signal: AbortSignal) => {
+    const load = ++loads.current
+    const answer = await fetchQueues(signal)
+    lastList.current = queueList(answer, load, lastList.current)
+    return lastList.current
+  }, [])
   const queues = useLoad(loadQueues)
   const [name, setName] = useState(printer?.name ?? "")
   const [nameEdited, setNameEdited] = useState(printer !== undefined)

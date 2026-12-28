@@ -4,8 +4,13 @@ import type { Printer } from "@/features/printers/printers"
 /** The select needs a value for "no queue"; a queue name is never empty. */
 export const NO_QUEUE = ""
 
-/** `load` counts the loads, so an answer can be compared with a refusal. */
-export type QueueList = ServerAnswer & { load: number }
+export type QueueList = ServerAnswer & {
+  /** By key, each queue as the last list that had it showed it. */
+  seen: ReadonlyMap<string, SeenQueue>
+}
+
+/** `load` counts the loads, so a list can be compared with a refusal. */
+type SeenQueue = Queue & { load: number }
 
 /** A queue the API refused as already linked, after `load` had started. */
 export type RefusedQueue = { name: string; load: number }
@@ -34,6 +39,21 @@ export function sameQueue(a: string, b: string) {
   return queueKey(a) === queueKey(b)
 }
 
+/** Adds an answer to what the lists before it showed. */
+export function queueList(
+  answer: ServerAnswer,
+  load: number,
+  before?: QueueList
+): QueueList {
+  // Two spellings of one queue would be two options with the same value.
+  const queues = answer.queues.filter(
+    ({ name }, i, all) => all.findIndex((q) => sameQueue(q.name, name)) === i
+  )
+  const seen = new Map(before?.seen)
+  for (const queue of queues) seen.set(queueKey(queue.name), { ...queue, load })
+  return { ...answer, queues, seen }
+}
+
 /** What the queue field of the printer form shows and offers. */
 export function queueChoice({
   list,
@@ -52,25 +72,23 @@ export function queueChoice({
   saving: boolean
 }): QueueChoice {
   const queues = list?.queues ?? []
-  const listed = (name: string) => queues.find((q) => sameQueue(q.name, name))
+  const lastSeen = (name: string) => list?.seen.get(queueKey(name))
   const isLinkedToOther = ({ linkedPrinterId }: Queue) =>
     linkedPrinterId !== null && linkedPrinterId !== printer?.id
-  // Only a newer list with the queue in it says that it is free again.
-  const isRefused = (name: string) =>
-    refused.some(
-      (r) =>
-        sameQueue(r.name, name) && !(list && list.load > r.load && listed(name))
-    )
+  // The last news of a queue counts, also when newer lists do not have it.
   const isTaken = (name: string) => {
-    const queue = listed(name)
-    return isRefused(name) || (queue !== undefined && isLinkedToOther(queue))
+    const seen = lastSeen(name)
+    const isRefused = refused.some(
+      (r) => sameQueue(r.name, name) && !(seen && seen.load > r.load)
+    )
+    return isRefused || (seen !== undefined && isLinkedToOther(seen))
   }
 
   const link = printer?.queueName
   // The link stays a choice when the server does not list the queue.
   const current =
     link && !isTaken(link)
-      ? { name: link, model: listed(link)?.model }
+      ? { name: link, model: lastSeen(link)?.model }
       : undefined
   const free = queues.filter(
     ({ name }) => !isTaken(name) && !(current && sameQueue(name, current.name))
