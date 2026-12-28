@@ -20,13 +20,15 @@ type Options struct {
 
 // Reasons reported in a FieldError. They are stable codes, not messages.
 const (
+	ReasonRequired      = "required"
+	ReasonTooLong       = "too_long"
 	ReasonUnsupported   = "unsupported"
 	ReasonOutOfRange    = "out_of_range"
 	ReasonInvalidFormat = "invalid_format"
 	ReasonUnknown       = "capabilities_unknown"
 )
 
-// FieldError reports one invalid option.
+// FieldError reports one invalid field.
 type FieldError struct {
 	Field  string // JSON-style field name, e.g. "colorMode"
 	Reason string // one of the Reason* constants

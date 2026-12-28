@@ -23,21 +23,6 @@ var (
 	_ worker.Provider  = (*Provider)(nil)
 )
 
-func TestNewValidatesURL(t *testing.T) {
-	for _, bad := range []string{"", "localhost:631", "ipp://host:631", "http://"} {
-		if _, err := New(Options{URL: bad}); err == nil {
-			t.Errorf("New(%q) succeeded, want an error", bad)
-		}
-	}
-	p, err := New(Options{URL: "http://print-bridge:631"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := p.ippURI("/printers/q"); got != "ipp://print-bridge:631/printers/q" {
-		t.Errorf("ippURI = %q", got)
-	}
-}
-
 func TestCapabilitiesFrom(t *testing.T) {
 	a := attrs{
 		goipp.MakeAttr("print-color-mode-supported", goipp.TagKeyword, goipp.String("monochrome"), goipp.String("color")),
@@ -107,8 +92,9 @@ func TestJobAttributes(t *testing.T) {
 	}
 }
 
-// fakeCUPS answers every IPP request with the given status and attributes.
-func fakeCUPS(t *testing.T, status goipp.Status, job goipp.Attributes) *Provider {
+// startCUPS runs a server that answers every IPP request with what answer
+// puts in the response, and returns its address.
+func startCUPS(t *testing.T, answer func(r *http.Request, req, resp *goipp.Message)) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req goipp.Message
@@ -116,37 +102,137 @@ func fakeCUPS(t *testing.T, status goipp.Status, job goipp.Attributes) *Provider
 			t.Errorf("decode request: %v", err)
 		}
 		io.Copy(io.Discard, r.Body) // the document, for Print-Job
-		resp := goipp.NewResponse(goipp.DefaultVersion, status, req.RequestID)
-		resp.Job = job
+		resp := goipp.NewResponse(goipp.DefaultVersion, goipp.StatusOk, req.RequestID)
+		answer(r, &req, resp)
 		w.Header().Set("Content-Type", goipp.ContentType)
 		resp.Encode(w)
 	}))
 	t.Cleanup(srv.Close)
-	p, err := New(Options{URL: srv.URL})
-	if err != nil {
-		t.Fatal(err)
+	return srv.URL
+}
+
+// fakeCUPS answers every IPP request with the given status and job attributes.
+func fakeCUPS(t *testing.T, status goipp.Status, job goipp.Attributes) string {
+	t.Helper()
+	return startCUPS(t, func(_ *http.Request, _, resp *goipp.Message) {
+		resp.Code = goipp.Code(status)
+		resp.Job = job
+	})
+}
+
+func TestQueues(t *testing.T) {
+	ctx := context.Background()
+	server := startCUPS(t, func(_ *http.Request, _, resp *goipp.Message) {
+		resp.Groups = goipp.Groups{
+			{Tag: goipp.TagOperationGroup, Attrs: resp.Operation},
+			{Tag: goipp.TagPrinterGroup, Attrs: goipp.Attributes{
+				goipp.MakeAttr("printer-name", goipp.TagName, goipp.String("laser")),
+				goipp.MakeAttr("printer-info", goipp.TagText, goipp.String("Office laser")),
+				goipp.MakeAttr("printer-make-and-model", goipp.TagText, goipp.String("HP M1132")),
+			}},
+			{Tag: goipp.TagPrinterGroup, Attrs: goipp.Attributes{
+				goipp.MakeAttr("printer-name", goipp.TagName, goipp.String("bare")),
+			}},
+		}
+	})
+	want := []printer.Queue{{Name: "laser", Description: "Office laser", Model: "HP M1132"}, {Name: "bare"}}
+	if got, err := New(false).Queues(ctx, server); err != nil || !slices.Equal(got, want) {
+		t.Errorf("Queues = %v, %v; want %v", got, err, want)
 	}
-	return p
+
+	// A server without queues answers "not found": it is working.
+	if got, err := New(false).Queues(ctx, fakeCUPS(t, goipp.StatusErrorNotFound, nil)); err != nil || len(got) != 0 {
+		t.Errorf("no queues: %v, %v; want none and no error", got, err)
+	}
+	if _, err := New(false).Queues(ctx, fakeCUPS(t, goipp.StatusErrorForbidden, nil)); err == nil {
+		t.Error("forbidden: want an error")
+	}
+}
+
+func TestInspect(t *testing.T) {
+	const idle, processing, stopped = 3, 4, 5
+	for _, tt := range []struct {
+		state     int
+		accepting bool
+		want      printer.Status
+	}{
+		{idle, true, printer.StatusOnline},
+		{processing, true, printer.StatusOnline},
+		{stopped, true, printer.StatusOffline},
+		{idle, false, printer.StatusOffline},
+		{stopped, false, printer.StatusOffline},
+	} {
+		server := startCUPS(t, func(_ *http.Request, _, resp *goipp.Message) {
+			resp.Printer = goipp.Attributes{
+				goipp.MakeAttr("printer-state", goipp.TagEnum, goipp.Integer(tt.state)),
+				goipp.MakeAttr("printer-is-accepting-jobs", goipp.TagBoolean, goipp.Boolean(tt.accepting)),
+				goipp.MakeAttr("printer-make-and-model", goipp.TagText, goipp.String("HP M1132")),
+				goipp.MakeAttr("copies-supported", goipp.TagRange, goipp.Range{Lower: 1, Upper: 7}),
+			}
+		})
+		got, err := New(false).Inspect(context.Background(), printer.Destination{Server: server, Queue: "q"})
+		if err != nil || got.Status != tt.want || got.Model != "HP M1132" || got.Capabilities.MaxCopies != 7 {
+			t.Errorf("state %d, accepting %v: %+v, %v; want %s", tt.state, tt.accepting, got, err, tt.want)
+		}
+	}
+
+	for status, missing := range map[goipp.Status]bool{goipp.StatusErrorNotFound: true, goipp.StatusErrorForbidden: false} {
+		_, err := New(false).Inspect(context.Background(), printer.Destination{Server: fakeCUPS(t, status, nil), Queue: "q"})
+		if err == nil || errors.Is(err, printing.ErrQueueNotFound) != missing {
+			t.Errorf("%v: err = %v; want ErrQueueNotFound: %v", status, err, missing)
+		}
+	}
+}
+
+// Queue names may have characters that mean something in a URL.
+func TestQueueNameIsEscaped(t *testing.T) {
+	const queue, escaped = "50%?é", "/printers/50%25%3F%C3%A9"
+	server := startCUPS(t, func(r *http.Request, req, _ *goipp.Message) {
+		if r.URL.EscapedPath() != escaped {
+			t.Errorf("path = %s, want %s", r.URL.EscapedPath(), escaped)
+		}
+		if got, want := attrs(req.Operation).string("printer-uri"), "ipp://"+r.Host+escaped; got != want {
+			t.Errorf("printer-uri = %s, want %s", got, want)
+		}
+	})
+	to := printer.Destination{Server: server, Queue: queue}
+	New(false).Inspect(context.Background(), to)
+	New(false).Submit(context.Background(), to, strings.NewReader(""), printer.Options{})
+
+	if got := ippURI("https://pi", "/"); got != "ipps://pi/" {
+		t.Errorf("ippURI = %q, want ipps", got)
+	}
 }
 
 func TestErrorMapping(t *testing.T) {
 	ctx := context.Background()
 	doc := func() io.Reader { return strings.NewReader("%PDF-1.7") }
 
-	if _, err := fakeCUPS(t, goipp.StatusErrorNotAcceptingJobs, nil).Submit(ctx, "q", doc(), printer.Options{}); !errors.Is(err, printing.ErrPrinterUnavailable) {
+	if _, err := New(false).Submit(ctx, printer.Destination{Server: fakeCUPS(t, goipp.StatusErrorNotAcceptingJobs, nil), Queue: "q"}, doc(), printer.Options{}); !errors.Is(err, printing.ErrPrinterUnavailable) {
 		t.Errorf("not accepting jobs: err = %v", err)
 	}
-	if _, err := fakeCUPS(t, goipp.StatusErrorNotFound, nil).JobStatus(ctx, "1"); !errors.Is(err, printing.ErrUnknownJob) {
+	if _, err := New(false).JobStatus(ctx, fakeCUPS(t, goipp.StatusErrorNotFound, nil), "1"); !errors.Is(err, printing.ErrUnknownJob) {
 		t.Errorf("job not found: err = %v", err)
 	}
-	if err := fakeCUPS(t, goipp.StatusErrorNotPossible, nil).Cancel(ctx, "1"); !errors.Is(err, printing.ErrJobFinished) {
+	if err := New(false).Cancel(ctx, fakeCUPS(t, goipp.StatusErrorNotPossible, nil), "1"); !errors.Is(err, printing.ErrJobFinished) {
 		t.Errorf("cancel finished job: err = %v", err)
 	}
-	if _, err := fakeCUPS(t, goipp.StatusOk, nil).JobStatus(ctx, "not-a-number"); !errors.Is(err, printing.ErrUnknownJob) {
+	if _, err := New(false).JobStatus(ctx, fakeCUPS(t, goipp.StatusOk, nil), "not-a-number"); !errors.Is(err, printing.ErrUnknownJob) {
 		t.Errorf("malformed job id: err = %v", err)
 	}
-	if _, err := fakeCUPS(t, goipp.StatusErrorForbidden, nil).Submit(ctx, "q", doc(), printer.Options{}); err == nil || errors.Is(err, printing.ErrPrinterUnavailable) {
+	if _, err := New(false).Submit(ctx, printer.Destination{Server: fakeCUPS(t, goipp.StatusErrorForbidden, nil), Queue: "q"}, doc(), printer.Options{}); err == nil || errors.Is(err, printing.ErrPrinterUnavailable) {
 		t.Errorf("forbidden: err = %v, want a generic error", err)
+	}
+}
+
+// Jobs from before the address was in the database end instead of being asked
+// about forever.
+func TestJobsWithoutAServerAreUnknown(t *testing.T) {
+	if _, err := New(false).JobStatus(context.Background(), "", "1"); !errors.Is(err, printing.ErrUnknownJob) {
+		t.Errorf("JobStatus: err = %v, want ErrUnknownJob", err)
+	}
+	if err := New(false).Cancel(context.Background(), "", "1"); !errors.Is(err, printing.ErrUnknownJob) {
+		t.Errorf("Cancel: err = %v, want ErrUnknownJob", err)
 	}
 }
 
@@ -157,11 +243,11 @@ func TestJobStateMapping(t *testing.T) {
 		7: printing.JobCancelled, 8: printing.JobFailed, 9: printing.JobCompleted,
 	}
 	for state, want := range tests {
-		p := fakeCUPS(t, goipp.StatusOk, goipp.Attributes{
+		server := fakeCUPS(t, goipp.StatusOk, goipp.Attributes{
 			goipp.MakeAttr("job-state", goipp.TagEnum, goipp.Integer(state)),
 			goipp.MakeAttr("job-state-message", goipp.TagText, goipp.String("details")),
 		})
-		st, err := p.JobStatus(context.Background(), "1")
+		st, err := New(false).JobStatus(context.Background(), server, "1")
 		if err != nil || st.State != want || st.Message != "details" {
 			t.Errorf("job-state %d: %+v, %v; want %s", state, st, err, want)
 		}
@@ -169,9 +255,9 @@ func TestJobStateMapping(t *testing.T) {
 }
 
 func TestSubmitReturnsJobID(t *testing.T) {
-	p := fakeCUPS(t, goipp.StatusOk, goipp.Attributes{goipp.MakeAttr("job-id", goipp.TagInteger, goipp.Integer(42))})
+	server := fakeCUPS(t, goipp.StatusOk, goipp.Attributes{goipp.MakeAttr("job-id", goipp.TagInteger, goipp.Integer(42))})
 
-	id, err := p.Submit(context.Background(), "q", strings.NewReader("%PDF-1.7"), printer.Options{Copies: 1})
+	id, err := New(false).Submit(context.Background(), printer.Destination{Server: server, Queue: "q"}, strings.NewReader("%PDF-1.7"), printer.Options{Copies: 1})
 	if err != nil || id != "42" {
 		t.Errorf("Submit = %q, %v; want 42", id, err)
 	}

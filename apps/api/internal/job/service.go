@@ -12,7 +12,6 @@ import (
 // Reasons reported for an invalid Request, next to the printer.Reason* ones.
 // They are stable codes, not messages.
 const (
-	ReasonRequired    = "required"
 	ReasonNotPDF      = "not_pdf"
 	ReasonNotFound    = "not_found"
 	ReasonUnavailable = "unavailable"
@@ -56,7 +55,7 @@ func ValidateRequest(req Request, p *printer.Printer) []printer.FieldError {
 
 	switch {
 	case req.PrinterID == "":
-		add("printerId", ReasonRequired)
+		add("printerId", printer.ReasonRequired)
 	case p == nil:
 		add("printerId", ReasonNotFound)
 	case !online:
@@ -74,21 +73,34 @@ func ValidateRequest(req Request, p *printer.Printer) []printer.FieldError {
 	return fields
 }
 
-// Store saves jobs. *store.Store satisfies it.
+// ErrPrinterChanged means the printer stopped printing to the destination the
+// request was checked against: it was deleted, linked to another queue or its
+// server changed.
+var ErrPrinterChanged = errors.New("printer changed while creating the job")
+
+// Store saves new jobs. *store.Store satisfies it.
 type Store interface {
-	SaveJob(ctx context.Context, j *Job) error
+	// CreateJob returns ErrPrinterChanged unless j's printer still prints to
+	// the given destination.
+	CreateJob(ctx context.Context, j *Job, to printer.Destination) error
+}
+
+// Printers looks up a printer and its current state. *printer.Registry
+// satisfies it.
+type Printers interface {
+	Get(ctx context.Context, id printer.ID) (printer.Printer, error)
 }
 
 // Service creates print jobs.
 type Service struct {
 	store    Store
-	printers *printer.Registry
+	printers Printers
 	onQueued func()
 }
 
 // NewService returns a Service. It calls onQueued after each job is saved, to
 // wake whoever prints it.
-func NewService(store Store, printers *printer.Registry, onQueued func()) *Service {
+func NewService(store Store, printers Printers, onQueued func()) *Service {
 	return &Service{store: store, printers: printers, onQueued: onQueued}
 }
 
@@ -108,7 +120,11 @@ func (s *Service) Create(ctx context.Context, req Request) (*Job, error) {
 
 	j := New(req.ID, SnapshotOf(p), req.Document, req.Options, time.Now())
 	j.CreatedBy = req.CreatedBy
-	if err := s.store.SaveJob(ctx, j); err != nil {
+	err = s.store.CreateJob(ctx, j, p.Destination)
+	if errors.Is(err, ErrPrinterChanged) {
+		return nil, &RequestError{Fields: []printer.FieldError{{Field: "printerId", Reason: ReasonUnavailable}}}
+	}
+	if err != nil {
 		return nil, err
 	}
 	s.onQueued()

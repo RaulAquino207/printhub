@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
-	"github.com/RaulAquino207/printhub/apps/api/internal/printing/mock"
 )
 
 var (
@@ -39,7 +38,7 @@ func TestValidateRequest(t *testing.T) {
 	}{
 		{"online", "p", &printer.Printer{Status: printer.StatusOnline, Capabilities: testCapabilities}, ""},
 		{"offline", "p", &printer.Printer{Status: printer.StatusOffline, Capabilities: testCapabilities}, "unavailable"},
-		{"unknown status", "p", &printer.Printer{Status: printer.StatusUnknown}, "unavailable"},
+		{"unreachable", "p", &printer.Printer{Status: printer.StatusServerUnreachable}, "unavailable"},
 		{"not found", "p", nil, "not_found"},
 		{"not given", "", nil, "required"},
 	}
@@ -90,21 +89,37 @@ func TestValidateRequest(t *testing.T) {
 // it imports this package.
 type memoryStore struct {
 	saved []*Job
+	to    printer.Destination
 	err   error
 }
 
-func (m *memoryStore) SaveJob(_ context.Context, j *Job) error {
+func (m *memoryStore) CreateJob(_ context.Context, j *Job, to printer.Destination) error {
 	if m.err != nil {
 		return m.err
 	}
-	m.saved = append(m.saved, j)
+	m.saved, m.to = append(m.saved, j), to
 	return nil
 }
 
+var testDestination = printer.Destination{Server: "http://pi:631", Queue: "q"}
+
+// onePrinter is the registry of one online printer, "p".
+type onePrinter struct{}
+
+func (onePrinter) Get(_ context.Context, id printer.ID) (printer.Printer, error) {
+	if id != "p" {
+		return printer.Printer{}, printer.ErrNotFound
+	}
+	return printer.Printer{
+		Config:       printer.Config{ID: "p", Name: "Printer", Destination: testDestination},
+		Status:       printer.StatusOnline,
+		Capabilities: testCapabilities,
+		Simulated:    true,
+	}, nil
+}
+
 func newTestService(store Store, onQueued func()) *Service {
-	provider := mock.New(mock.Printer{Destination: "q", Status: printer.StatusOnline, Capabilities: testCapabilities})
-	printers := printer.NewRegistry([]printer.Config{{ID: "p", Name: "Printer", Destination: "q", Simulated: true}}, provider)
-	return NewService(store, printers, onQueued)
+	return NewService(store, onePrinter{}, onQueued)
 }
 
 func TestCreateSavesTheJobThenWakesTheWorker(t *testing.T) {
@@ -122,6 +137,9 @@ func TestCreateSavesTheJobThenWakesTheWorker(t *testing.T) {
 
 	if savedWhenQueued != 1 || store.saved[0] != j {
 		t.Fatalf("saved %v, %d of them before waking the worker; want the new job, 1", store.saved, savedWhenQueued)
+	}
+	if store.to != testDestination {
+		t.Errorf("destination = %v, want %v", store.to, testDestination)
 	}
 	if j.ID != "j1" || j.Status != StatusQueued || j.CreatedBy != "maria" || j.Document != doc || j.Options != validOptions {
 		t.Errorf("job = %+v", j)
@@ -150,6 +168,16 @@ func TestCreateFailuresDoNotWakeTheWorker(t *testing.T) {
 		}
 		if len(store.saved) != 0 {
 			t.Error("a job was saved")
+		}
+	})
+
+	t.Run("printer changed meanwhile", func(t *testing.T) {
+		_, err := newTestService(&memoryStore{err: ErrPrinterChanged}, notQueued).Create(context.Background(), valid)
+
+		var requestErr *RequestError
+		want := []printer.FieldError{{Field: "printerId", Reason: ReasonUnavailable}}
+		if !errors.As(err, &requestErr) || !slices.Equal(requestErr.Fields, want) {
+			t.Errorf("error = %v, want fields %v", err, want)
 		}
 	})
 

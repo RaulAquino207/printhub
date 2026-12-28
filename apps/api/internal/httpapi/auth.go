@@ -2,9 +2,7 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"net"
 	"net/http"
@@ -17,7 +15,6 @@ import (
 
 const (
 	sessionCookie  = "printhub_session"
-	maxAuthBytes   = 4 << 10
 	csrfHeaderName = "X-Requested-With"
 )
 
@@ -92,20 +89,11 @@ type sessionResponse struct {
 	User userResponse `json:"user"`
 }
 
-// decodeAuthBody reads the body as one JSON document of at most maxAuthBytes.
-func decodeAuthBody(w http.ResponseWriter, r *http.Request, into any) error {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAuthBytes))
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(body, into)
-}
-
 // login never logs the username, not even a valid one: it may be the password
 // typed in the wrong field, or equal to it.
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
-	if err := decodeAuthBody(w, r, &req); err != nil {
+	if err := decodeBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "expected a JSON body with username and password")
 		return
 	}

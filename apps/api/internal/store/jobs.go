@@ -8,20 +8,40 @@ import (
 	"strings"
 
 	"github.com/RaulAquino207/printhub/apps/api/internal/job"
+	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
 )
+
+// CreateJob saves a new job if its printer still prints to the given
+// destination, or returns job.ErrPrinterChanged.
+func (s *Store) CreateJob(ctx context.Context, j *job.Job, to printer.Destination) error {
+	return s.inTx(ctx, "create job "+string(j.ID), func(tx *sql.Tx) error {
+		var same bool
+		err := tx.QueryRowContext(ctx,
+			`SELECT EXISTS (SELECT 1 FROM printers, print_server WHERE printers.id = ? AND queue_name = ? AND url = ?)`,
+			j.Printer.ID, to.Queue, to.Server,
+		).Scan(&same)
+		if err != nil {
+			return err
+		}
+		if !same {
+			return job.ErrPrinterChanged
+		}
+		return saveJob(ctx, tx, j)
+	})
+}
 
 // SaveJob inserts a job or updates the fields that change over its lifecycle
 // (status, provider job ID, failure reason, update time) and appends the
 // transitions not yet stored. The printer snapshot, document and options are
 // written once and never changed.
 func (s *Store) SaveJob(ctx context.Context, j *job.Job) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("save job %s: %w", j.ID, err)
-	}
-	defer tx.Rollback()
+	return s.inTx(ctx, "save job "+string(j.ID), func(tx *sql.Tx) error {
+		return saveJob(ctx, tx, j)
+	})
+}
 
-	_, err = tx.ExecContext(ctx, `
+func saveJob(ctx context.Context, tx *sql.Tx, j *job.Job) error {
+	_, err := tx.ExecContext(ctx, `
 		INSERT INTO jobs (
 			id, printer_id, printer_name, printer_model, printer_simulated,
 			document_name, document_size_bytes,
@@ -39,7 +59,7 @@ func (s *Store) SaveJob(ctx context.Context, j *job.Job) error {
 		j.Status, j.ProviderJobID, j.FailureReason, formatTime(j.CreatedAt()), formatTime(j.UpdatedAt()), j.CreatedBy,
 	)
 	if err != nil {
-		return fmt.Errorf("save job %s: %w", j.ID, err)
+		return err
 	}
 
 	// History only grows, so rows already stored are skipped.
@@ -50,12 +70,8 @@ func (s *Store) SaveJob(ctx context.Context, j *job.Job) error {
 			j.ID, seq, tr.Status, formatTime(tr.At),
 		)
 		if err != nil {
-			return fmt.Errorf("save job %s: transition %d: %w", j.ID, seq, err)
+			return fmt.Errorf("transition %d: %w", seq, err)
 		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("save job %s: commit: %w", j.ID, err)
 	}
 	return nil
 }

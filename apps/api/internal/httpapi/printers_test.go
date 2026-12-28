@@ -30,8 +30,8 @@ func TestListPrinters(t *testing.T) {
 	if len(body.Printers) != 3 {
 		t.Fatalf("got %d printers, want 3", len(body.Printers))
 	}
-	mono := body.Printers[0]
-	if mono.ID != "mono" || !mono.Simulated || mono.Status != "online" || mono.Capabilities.MaxCopies != 5 {
+	mono := body.Printers[1] // after "Lost"
+	if mono.ID != "mono" || mono.Model != "M" || mono.QueueName == nil || *mono.QueueName != "q-mono" || !mono.Simulated || mono.Status != "online" || mono.Capabilities.MaxCopies != 5 {
 		t.Errorf("mono = %+v", mono)
 	}
 }
@@ -46,8 +46,8 @@ func TestListPrintersEncodesEmptyListsAsArrays(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	// The second printer does not answer, so it reports no capabilities.
-	caps := body.Printers[1]["capabilities"].(map[string]any)
+	// The queue of the first printer does not exist, so it reports no capabilities.
+	caps := body.Printers[0]["capabilities"].(map[string]any)
 	for _, field := range []string{"colorModes", "paperSizes", "orientations"} {
 		if _, ok := caps[field].([]any); !ok {
 			t.Errorf("%s = %#v, want an empty array", field, caps[field])

@@ -110,7 +110,7 @@ func (s *server) createJob(w http.ResponseWriter, r *http.Request) {
 // given ID. Content problems go into the request, to be answered together;
 // size and I/O problems are returned as errors.
 func (s *server) readUpload(mr *multipart.Reader, id job.ID) (job.Request, error) {
-	req := job.Request{ID: id, DocumentProblem: job.ReasonRequired, OptionsProblem: job.ReasonRequired}
+	req := job.Request{ID: id, DocumentProblem: printer.ReasonRequired, OptionsProblem: printer.ReasonRequired}
 	for {
 		part, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -147,7 +147,7 @@ func (s *server) readPart(part *multipart.Part, req *job.Request) error {
 		}
 
 	case "file":
-		if req.DocumentProblem != job.ReasonRequired {
+		if req.DocumentProblem != printer.ReasonRequired {
 			return errors.New("more than one file")
 		}
 		size, err := s.documents.Save(string(req.ID), part)

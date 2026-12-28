@@ -106,9 +106,9 @@ func TestSetupRefusals(t *testing.T) {
 		{"foreign origin", valid, []reqOpt{withOrigin("http://evil.example"), withHeader(csrfHeaderName, "x")}, 403, "csrf_rejected"},
 		{"no origin", valid, []reqOpt{withHeader(csrfHeaderName, "x")}, 403, "csrf_rejected"},
 		{"malformed body", `{"code":`, []reqOpt{withCSRF}, 400, "invalid_request"},
-		{"body too large", setupBody(code, testUsername, strings.Repeat("x", maxAuthBytes)), []reqOpt{withCSRF}, 400, "invalid_request"},
+		{"body too large", setupBody(code, testUsername, strings.Repeat("x", maxBodyBytes)), []reqOpt{withCSRF}, 400, "invalid_request"},
 		{"trailing data", valid + strings.Repeat("x", 10), []reqOpt{withCSRF}, 400, "invalid_request"},
-		{"trailing data over the limit", valid + strings.Repeat(" ", maxAuthBytes), []reqOpt{withCSRF}, 400, "invalid_request"},
+		{"trailing data over the limit", valid + strings.Repeat(" ", maxBodyBytes), []reqOpt{withCSRF}, 400, "invalid_request"},
 		{"wrong code with invalid fields", setupBody("wrong", "", ""), []reqOpt{withCSRF}, 403, "invalid_setup_code"},
 		{"invalid fields", setupBody(code, "", "short"), []reqOpt{withCSRF}, 422, "validation_failed"},
 	}

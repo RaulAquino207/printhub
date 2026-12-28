@@ -21,27 +21,37 @@ import (
 )
 
 const (
+	testServer   = "http://pi:631"
 	testOrigin   = "http://localhost:3000"
 	testUsername = "maria"
 	testPassword = "correct horse"
 	testMaxBytes = 1024
 )
 
-// testProvider simulates the printers. Cancelling fails with cancelErr, if set.
+// testProvider simulates the printers. Cancelling fails with cancelErr and
+// listing the queues with queuesErr, if set.
 type testProvider struct {
 	*mock.Provider
 	cancelErr error
+	queuesErr error
 }
 
-func (p *testProvider) Cancel(ctx context.Context, id string) error {
+func (p *testProvider) Queues(ctx context.Context, server string) ([]printer.Queue, error) {
+	if p.queuesErr != nil {
+		return nil, p.queuesErr
+	}
+	return p.Provider.Queues(ctx, server)
+}
+
+func (p *testProvider) Cancel(ctx context.Context, server, id string) error {
 	if p.cancelErr != nil {
 		return p.cancelErr
 	}
-	return p.Provider.Cancel(ctx, id)
+	return p.Provider.Cancel(ctx, server, id)
 }
 
 // testEnv is the API on a temporary database and folder, with simulated
-// printers: "mono" is online, "off" is offline and "lost" does not answer. The
+// printers: "mono" is online, "off" is offline and the queue of "lost" does not exist. The
 // worker is not running, so jobs only change when a test changes them.
 type testEnv struct {
 	router http.Handler
@@ -75,8 +85,8 @@ func newTestEnv(t *testing.T) *testEnv {
 
 	env.provider = &testProvider{Provider: mock.New(
 		mock.Printer{
-			Destination: "q-mono",
-			Status:      printer.StatusOnline,
+			Queue:  printer.Queue{Name: "q-mono", Description: "Office", Model: "M"},
+			Status: printer.StatusOnline,
 			Capabilities: printer.Capabilities{
 				ColorModes:   []printer.ColorMode{printer.ColorModeMonochrome},
 				PaperSizes:   []printer.PaperSize{"A4"},
@@ -85,13 +95,17 @@ func newTestEnv(t *testing.T) *testEnv {
 				MaxCopies:    5,
 			},
 		},
-		mock.Printer{Destination: "q-off", Status: printer.StatusOffline},
+		mock.Printer{Queue: printer.Queue{Name: "q-off"}, Status: printer.StatusOffline},
 	)}
-	env.printers = printer.NewRegistry([]printer.Config{
-		{ID: "mono", Name: "Mono", Model: "M", Destination: "q-mono", Simulated: true},
-		{ID: "lost", Name: "Lost", Destination: "q-lost"},
-		{ID: "off", Name: "Off", Destination: "q-off"},
-	}, env.provider)
+	env.printers = printer.NewRegistry(env.store, env.provider)
+	if err := env.store.SetPrintServerURL(ctx, testServer, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for id, name := range map[printer.ID]string{"mono": "Mono", "off": "Off", "lost": "Lost"} {
+		if err := env.store.CreatePrinter(ctx, id, name, "q-"+string(id), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	logger := slog.New(slog.DiscardHandler)
 	printWorker := worker.New(worker.Config{

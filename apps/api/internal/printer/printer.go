@@ -6,14 +6,20 @@ package printer
 // identifier, so a printer keeps its ID if it moves to another queue.
 type ID string
 
-// Status is the availability of a printer as reported by its provider.
+// Status is the availability of a printer. Only an online printer takes jobs.
 type Status string
 
 const (
-	StatusOnline  Status = "online"
+	StatusOnline Status = "online"
+	// StatusOffline means the queue exists but is paused or refuses jobs.
 	StatusOffline Status = "offline"
-	// StatusUnknown means the provider could not be asked or did not answer.
-	StatusUnknown Status = "unknown"
+	// StatusUnlinked means the printer is not linked to a queue.
+	StatusUnlinked Status = "unlinked"
+	// StatusQueueMissing means the server no longer has the linked queue.
+	StatusQueueMissing Status = "queue_missing"
+	// StatusServerUnreachable means the print server is not configured or did
+	// not answer in time.
+	StatusServerUnreachable Status = "server_unreachable"
 )
 
 // ColorMode is an output color mode a printer can produce.
@@ -46,16 +52,17 @@ type Capabilities struct {
 	MaxCopies    int
 }
 
+// Destination is where a printer's jobs go: a queue of a print server.
+type Destination struct {
+	Server string // URL, or "" while no server is configured
+	Queue  string // or "" while the printer is not linked
+}
+
 // Config is how a printer is registered in PrintHub.
 type Config struct {
-	ID    ID
-	Name  string
-	Model string
-	// Destination is the provider-specific target, e.g. a CUPS queue name.
-	Destination string
-	// Simulated marks printers served by the mock provider, so they are never
-	// presented as real hardware.
-	Simulated bool
+	ID          ID
+	Name        string
+	Destination Destination
 }
 
 // Printer is a registered printer together with its current state.
@@ -64,6 +71,11 @@ type Config struct {
 // p.Config.Name. This is composition, not inheritance.
 type Printer struct {
 	Config
-	Status       Status
+	// Model and Capabilities are empty unless the queue answered.
+	Model        string
 	Capabilities Capabilities
+	Status       Status
+	// Simulated marks printers that are not real hardware, so they are never
+	// presented as such.
+	Simulated bool
 }

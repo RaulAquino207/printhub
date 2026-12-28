@@ -166,7 +166,7 @@ func TestMarkSubmittedRejectedKeepsProviderJobID(t *testing.T) {
 }
 
 func TestSnapshotOf(t *testing.T) {
-	p := printer.Printer{Config: printer.Config{ID: "x", Name: "X", Model: "M", Destination: "q", Simulated: true}}
+	p := printer.Printer{Config: printer.Config{ID: "x", Name: "X"}, Model: "M", Simulated: true}
 
 	got := SnapshotOf(p)
 

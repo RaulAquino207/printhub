@@ -28,6 +28,8 @@ var (
 	ErrUnknownJob = errors.New("printing: unknown job")
 	// ErrJobFinished means the job can no longer be cancelled.
 	ErrJobFinished = errors.New("printing: job already finished")
+	// ErrQueueNotFound means the print server answered that it has no such queue.
+	ErrQueueNotFound = errors.New("printing: queue not found")
 	// ErrPrinterUnavailable means the destination cannot accept jobs now.
 	ErrPrinterUnavailable = errors.New("printing: printer unavailable")
 )

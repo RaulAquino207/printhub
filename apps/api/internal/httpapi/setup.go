@@ -32,7 +32,7 @@ func (s *server) setupStatus(w http.ResponseWriter, r *http.Request) {
 // setup creates the first account and signs it in.
 func (s *server) setup(w http.ResponseWriter, r *http.Request) {
 	var req setupRequest
-	if err := decodeAuthBody(w, r, &req); err != nil {
+	if err := decodeBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "expected a JSON body with code, username and password")
 		return
 	}

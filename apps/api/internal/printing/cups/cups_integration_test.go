@@ -25,29 +25,27 @@ import (
 
 const testPDF = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
 
-func newIntegrationProvider(t *testing.T) *Provider {
+// startIntegration returns a provider and the address of the CUPS container.
+func startIntegration(t *testing.T) (*Provider, string) {
 	t.Helper()
-	url := os.Getenv("PRINTHUB_TEST_CUPS_URL")
-	if url == "" {
-		url = "http://localhost:6631"
+	server := os.Getenv("PRINTHUB_TEST_CUPS_URL")
+	if server == "" {
+		server = "http://localhost:6631"
 	}
-	p, err := New(Options{URL: url, Simulated: true})
-	if err != nil {
-		t.Fatal(err)
+	p := New(true)
+	if _, err := p.Queues(context.Background(), server); err != nil {
+		t.Fatalf("CUPS not reachable at %s (start it with: moon run api:cups-up): %v", server, err)
 	}
-	if _, err := p.Printers(context.Background()); err != nil {
-		t.Fatalf("CUPS not reachable at %s (start it with: moon run api:cups-up): %v", url, err)
-	}
-	return p
+	return p, server
 }
 
 var mono = printer.Options{Copies: 1, ColorMode: printer.ColorModeMonochrome, PaperSize: "A4", Orientation: printer.OrientationPortrait}
 
-func waitForState(t *testing.T, p *Provider, id string, want printing.JobState) {
+func waitForState(t *testing.T, p *Provider, server, id string, want printing.JobState) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		st, err := p.JobStatus(context.Background(), id)
+		st, err := p.JobStatus(context.Background(), server, id)
 		if err != nil {
 			t.Fatalf("JobStatus(%s): %v", id, err)
 		}
@@ -62,19 +60,16 @@ func waitForState(t *testing.T, p *Provider, id string, want printing.JobState) 
 }
 
 func TestDiscoveryAndCapabilities(t *testing.T) {
-	p := newIntegrationProvider(t)
+	p, server := startIntegration(t)
 	ctx := context.Background()
 
-	configs, err := p.Configs(ctx)
+	found, err := p.Queues(ctx, server)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var queues []string
-	for _, c := range configs {
-		queues = append(queues, c.Destination)
-		if !c.Simulated || string(c.ID) != c.Destination || c.Name == "" {
-			t.Errorf("config = %+v", c)
-		}
+	for _, q := range found {
+		queues = append(queues, q.Name)
 	}
 	for _, q := range []string{"virtual-mono", "virtual-color", "virtual-paused"} {
 		if !slices.Contains(queues, q) {
@@ -94,14 +89,14 @@ func TestDiscoveryAndCapabilities(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.queue, func(t *testing.T) {
-			status, err := p.Status(ctx, tt.queue)
-			if err != nil || status != tt.status {
-				t.Errorf("Status = %s, %v; want %s", status, err, tt.status)
-			}
-			c, err := p.Capabilities(ctx, tt.queue)
+			state, err := p.Inspect(ctx, printer.Destination{Server: server, Queue: tt.queue})
 			if err != nil {
 				t.Fatal(err)
 			}
+			if state.Status != tt.status {
+				t.Errorf("status = %s, want %s", state.Status, tt.status)
+			}
+			c := state.Capabilities
 			if !slices.Equal(c.ColorModes, tt.colorModes) || c.Duplex != tt.duplex {
 				t.Errorf("capabilities = %+v", c)
 			}
@@ -116,50 +111,53 @@ func TestDiscoveryAndCapabilities(t *testing.T) {
 }
 
 func TestPrintJobCompletes(t *testing.T) {
-	p := newIntegrationProvider(t)
+	p, server := startIntegration(t)
 	opts := mono
 	opts.Copies = 2
 	opts.PageRanges = "1"
 
-	id, err := p.Submit(context.Background(), "virtual-mono", strings.NewReader(testPDF), opts)
+	id, err := p.Submit(context.Background(), printer.Destination{Server: server, Queue: "virtual-mono"}, strings.NewReader(testPDF), opts)
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
-	waitForState(t, p, id, printing.JobCompleted)
+	waitForState(t, p, server, id, printing.JobCompleted)
 }
 
 func TestCancelPendingJob(t *testing.T) {
-	p := newIntegrationProvider(t)
+	p, server := startIntegration(t)
 	ctx := context.Background()
 
 	// The paused queue keeps jobs pending forever.
-	id, err := p.Submit(ctx, "virtual-paused", strings.NewReader(testPDF), mono)
+	id, err := p.Submit(ctx, printer.Destination{Server: server, Queue: "virtual-paused"}, strings.NewReader(testPDF), mono)
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
-	waitForState(t, p, id, printing.JobPending)
+	waitForState(t, p, server, id, printing.JobPending)
 
-	if err := p.Cancel(ctx, id); err != nil {
+	if err := p.Cancel(ctx, server, id); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
-	waitForState(t, p, id, printing.JobCancelled)
+	waitForState(t, p, server, id, printing.JobCancelled)
 
-	if err := p.Cancel(ctx, id); !errors.Is(err, printing.ErrJobFinished) {
+	if err := p.Cancel(ctx, server, id); !errors.Is(err, printing.ErrJobFinished) {
 		t.Errorf("second Cancel err = %v, want ErrJobFinished", err)
 	}
 }
 
 func TestErrors(t *testing.T) {
-	p := newIntegrationProvider(t)
+	p, server := startIntegration(t)
 	ctx := context.Background()
 
-	if _, err := p.Submit(ctx, "no-such-queue", strings.NewReader(testPDF), mono); !errors.Is(err, printing.ErrPrinterUnavailable) {
+	if _, err := p.Submit(ctx, printer.Destination{Server: server, Queue: "no-such-queue"}, strings.NewReader(testPDF), mono); !errors.Is(err, printing.ErrPrinterUnavailable) {
 		t.Errorf("Submit to missing queue err = %v, want ErrPrinterUnavailable", err)
 	}
-	if _, err := p.JobStatus(ctx, "999999"); !errors.Is(err, printing.ErrUnknownJob) {
+	if _, err := p.Inspect(ctx, printer.Destination{Server: server, Queue: "no-such-queue"}); !errors.Is(err, printing.ErrQueueNotFound) {
+		t.Errorf("Inspect missing queue err = %v, want ErrQueueNotFound", err)
+	}
+	if _, err := p.JobStatus(ctx, server, "999999"); !errors.Is(err, printing.ErrUnknownJob) {
 		t.Errorf("JobStatus of unknown job err = %v, want ErrUnknownJob", err)
 	}
-	if err := p.Cancel(ctx, "999999"); !errors.Is(err, printing.ErrUnknownJob) {
+	if err := p.Cancel(ctx, server, "999999"); !errors.Is(err, printing.ErrUnknownJob) {
 		t.Errorf("Cancel of unknown job err = %v, want ErrUnknownJob", err)
 	}
 }
