@@ -33,6 +33,16 @@ If you set `PRINTHUB_DATA_DIR`, set it for both commands too.
 
 Last tested restore: 2026-12-28, on Linux with the simulated printers.
 
+## Forgotten password
+
+Delete the account and create it again. The print history stays:
+
+```bash
+(cd apps/api && go run ./cmd/printhub-api reset-account)
+```
+
+Then restart the app and open it: the first access page asks for the new `setup_code` in the terminal. If you set `PRINTHUB_DATA_DIR`, set it for this command too.
+
 ## Logs
 
 Both apps write to the terminal that runs them; nothing is saved to a file. To also see successful `GET` requests:
@@ -52,7 +62,8 @@ Every job line has a `job_id`, so you can follow one job by its ID.
 | The page opens on another device but its buttons do nothing, or it says "API indisponível" | That address must be in four [settings](../README.md#settings): `PRINTHUB_WEB_DEV_HOSTS`, `PRINTHUB_API_ADDR`, `NEXT_PUBLIC_API_URL` and `PRINTHUB_CORS_ALLOWED_ORIGINS` |
 | `database schema version … is newer than this binary supports` | The code is older than the data: go back to the newer code, or restore the backup you made before the update |
 | Checks fail after an update | Run `proto install` again: the pinned tool versions may have changed |
-| Forgotten password | There is no reset command yet. Create another user with `user add` |
+| The first access page asks for a code | Copy the `setup_code` from the API lines in the terminal. Each start of the API makes a new one, so use the last. If it is not there, `PRINTHUB_LOG_LEVEL` is `warn` or `error`: start the app without it |
+| You forgot your password | See [Forgotten password](#forgotten-password) |
 
 A failed job shows its reason in the print queue. In the logs and in the API it is one of these codes:
 

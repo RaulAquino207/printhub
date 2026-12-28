@@ -19,22 +19,21 @@ It works on your computer, with **simulated** printers or a CUPS server. It has 
 
 ## Run
 
-Once per machine, install [proto](https://moonrepo.dev/proto), which installs the tool versions pinned in [`.prototools`](.prototools), and create your account (there is no sign-up screen):
+Once per machine, install [proto](https://moonrepo.dev/proto), which installs the tool versions pinned in [`.prototools`](.prototools):
 
 ```bash
 curl -fsSL https://moonrepo.dev/install/proto.sh | bash   # then open a new terminal
 proto install                  # moon, Go, Node.js and pnpm
 moon setup
-(cd apps/api && go run ./cmd/printhub-api user add maria)
 ```
-
-Put your own username in place of `maria`. The last command asks for the password twice.
 
 Then, every time:
 
 ```bash
 moon run api:dev web:dev       # http://localhost:3000, with the API on http://localhost:8080
 ```
+
+The first time, open <http://localhost:3000> and create your account. The page asks for the `setup_code` that the API printed in the terminal. Forgot the password later? See the [runbook](docs/runbook.md#forgotten-password).
 
 Both reload when a file changes; `Ctrl+C` stops them. How the tools fit together: [proto-and-moon.md](docs/learning/infra/proto-and-moon.md).
 
