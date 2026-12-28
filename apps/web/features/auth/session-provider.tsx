@@ -1,48 +1,29 @@
 "use client"
 
-import { createContext, use, useCallback, useEffect, useState } from "react"
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { CircleAlert } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ApiError, UNAUTHENTICATED_EVENT } from "@/lib/api"
-import {
-  fetchFirstAccessOpen,
-  fetchMe,
-  logout,
-  type User,
-} from "@/features/auth/auth"
+import { UNAUTHENTICATED_EVENT } from "@/lib/api"
+import { logout, type User } from "@/features/auth/auth"
 import { redirectFor } from "@/features/auth/routes"
-
-type Session =
-  | { status: "loading" }
-  | { status: "authenticated"; user: User }
-  | { status: "setup" } // there is no account yet
-  | { status: "anonymous" }
-  | { status: "error" } // the API could not be reached
+import { checkSession, type Session } from "@/features/auth/session"
 
 type SessionContextValue = Session & {
   signIn: (user: User) => void
   signOut: () => Promise<void>
   /** Checks the session again, e.g. after the API was unreachable. */
   retry: () => void
-}
-
-async function checkSession(): Promise<Session> {
-  try {
-    return { status: "authenticated", user: await fetchMe() }
-  } catch (err) {
-    if (!(err instanceof ApiError && err.status === 401)) {
-      return { status: "error" }
-    }
-  }
-  try {
-    return { status: (await fetchFirstAccessOpen()) ? "setup" : "anonymous" }
-  } catch {
-    return { status: "error" }
-  }
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null)
@@ -75,10 +56,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
   }, [attempt])
 
-  const redirect = redirectFor(session.status, pathname)
   useEffect(() => {
+    const { search } = window.location
+    const redirect = redirectFor(session.status, pathname, search)
     if (redirect) router.replace(redirect)
-  }, [redirect, router])
+  }, [session.status, pathname, router])
 
   const signIn = useCallback(
     (user: User) => setSession({ status: "authenticated", user }),
@@ -115,25 +97,7 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
   const session = useSession()
   const redirect = redirectFor(session.status, usePathname())
 
-  if (session.status === "error") {
-    return (
-      <Alert variant="destructive" className="max-w-2xl">
-        <CircleAlert aria-hidden />
-        <AlertTitle>Não foi possível verificar a sessão.</AlertTitle>
-        <AlertDescription>
-          <p>Verifique se a API está em execução e tente novamente.</p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-foreground"
-            onClick={session.retry}
-          >
-            Tentar novamente
-          </Button>
-        </AlertDescription>
-      </Alert>
-    )
-  }
+  if (session.status === "error") return <SessionError />
   if (session.status === "loading" || redirect) {
     return (
       <div aria-busy aria-label="Carregando" className="flex flex-col gap-3">
@@ -143,4 +107,29 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
     )
   }
   return children
+}
+
+/** Takes the focus, so the keyboard and screen readers start at the problem. */
+function SessionError() {
+  const session = useSession()
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => ref.current?.focus(), [])
+
+  return (
+    <Alert ref={ref} tabIndex={-1} variant="destructive" className="max-w-2xl">
+      <CircleAlert aria-hidden />
+      <AlertTitle>Não foi possível verificar a sessão.</AlertTitle>
+      <AlertDescription>
+        <p>Verifique se a API está em execução e tente novamente.</p>
+        <Button
+          variant="outline"
+          size="sm"
+          className="text-foreground"
+          onClick={session.retry}
+        >
+          Tentar novamente
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
 }

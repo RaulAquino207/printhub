@@ -1,7 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useState } from "react"
 import { CircleAlert } from "lucide-react"
 
 import { useSession } from "@/features/auth/session-provider"
@@ -10,21 +9,14 @@ import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ApiError } from "@/lib/api"
-import { login, safeNext } from "@/features/auth/auth"
+import { login } from "@/features/auth/auth"
 
 export function SignInForm() {
   const session = useSession()
-  const router = useRouter()
-  const next = safeNext(useSearchParams().get("next"))
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState<string>()
   const [submitting, setSubmitting] = useState(false)
-
-  // Already signed in (or just signed in): leave the sign-in page.
-  useEffect(() => {
-    if (session.status === "authenticated") router.replace(next)
-  }, [session.status, next, router])
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()

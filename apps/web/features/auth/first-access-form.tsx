@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { ApiError } from "@/lib/api"
 import { createFirstAccount } from "@/features/auth/auth"
+import { checkSession } from "@/features/auth/session"
 import {
   errorsFromApi,
   INVALID_CODE,
@@ -90,6 +91,13 @@ export function FirstAccessForm() {
 
     setErrors({})
     setStatus("submitting")
+    // The account may exist already: created in another tab, or by a request
+    // whose answer was lost.
+    const found = await checkSession()
+    if (found.status === "authenticated") return session.signIn(found.user)
+    if (found.status !== "setup")
+      return setStatus(found.status === "anonymous" ? "closed" : "failed")
+
     try {
       session.signIn(await createFirstAccount(account))
     } catch (err) {
@@ -186,10 +194,11 @@ export function FirstAccessForm() {
         >
           {submitting ? "Criando conta…" : "Criar conta"}
         </Button>
-        <p role="status" className="sr-only">
-          {submitting && "Criando conta…"}
-        </p>
       </form>
+      {/* Outside the form: aria-busy silences what is inside it. */}
+      <p role="status" className="sr-only">
+        {submitting && "Criando conta…"}
+      </p>
     </>
   )
 }
