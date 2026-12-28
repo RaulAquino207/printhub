@@ -6,13 +6,24 @@ export const FIRST_ACCESS_PATH = "/primeiro-acesso"
 /** What is known about the visitor. "setup" means there is no account yet. */
 export type SessionStatus = Session["status"]
 
+// Only a base to resolve paths against; the app never goes there.
+const APP_ORIGIN = "http://app.invalid"
+
 /**
- * Where to go after signing in. Only same-app paths are accepted, so a link
- * like /entrar?next=https://evil.example cannot redirect elsewhere.
+ * Where to go after signing in: a page of this app other than the sign-in page,
+ * or the home page. It judges the address the browser would open, not the text
+ * of the link: "/fila/../entrar" is the sign-in page.
  */
 function safeNext(next: string | null) {
-  if (!next?.startsWith("/") || next.startsWith("//")) return "/"
-  return next.startsWith(SIGN_IN_PATH) ? "/" : next // never back to signing in
+  try {
+    const { origin, pathname, search, hash } = new URL(next ?? "/", APP_ORIGIN)
+    const page = decodeURIComponent(pathname)
+    const leavesApp = origin !== APP_ORIGIN || page.startsWith("//")
+    if (leavesApp || page.startsWith(SIGN_IN_PATH)) return "/"
+    return pathname + search + hash
+  } catch {
+    return "/" // not an address
+  }
 }
 
 /**
