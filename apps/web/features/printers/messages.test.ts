@@ -138,6 +138,14 @@ describe("queueChoices", () => {
     expect(queueChoices([mine], printer, "mine").current).toBeDefined()
   })
 
+  it("does not offer the current queue when a new list has it taken", () => {
+    const lost = queue("mine", "2")
+    expect(queueChoices([lost, free], printer)).toEqual({
+      free: [free],
+      taken: [lost],
+    })
+  })
+
   it("offers a queue once", () => {
     const unlinked = queue("mine")
     expect(queueChoices([unlinked], printer).free).toEqual([])

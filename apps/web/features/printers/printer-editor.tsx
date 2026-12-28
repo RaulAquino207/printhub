@@ -136,9 +136,13 @@ function PrinterForm({
     printer,
     refusedQueue
   )
+  // A new list may say that the chosen queue was taken meanwhile. While saving,
+  // the printer it was linked to can be this one.
+  const lostQueue = !saving && taken.some((queue) => queue.name === queueName)
+  const choice = lostQueue ? null : queueName
+  const queueError = errors.queueName ?? (lostQueue ? QUEUE_TAKEN : undefined)
   // The option of the last choice stays when it is no longer a free queue:
-  // without it the select goes back to its first value by itself. The API says
-  // whether the choice is still good.
+  // without it the select goes back to its first value by itself.
   const lastChoice = queueName ?? refusedQueue
   const unlisted =
     lastChoice &&
@@ -161,13 +165,13 @@ function PrinterForm({
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (saving) return
-    if (queueName === null) {
+    if (choice === null) {
       setFailure({ fields: { queueName: QUEUE_TAKEN } })
       return
     }
     setFailure(NO_FAILURE)
     onSavingChange(true)
-    const input = { name, queueName: queueName || null }
+    const input = { name, queueName: choice || null }
     try {
       onSaved(
         await (printer
@@ -183,8 +187,8 @@ function PrinterForm({
       if (failure.fields.queueName === QUEUE_TAKEN) {
         setQueueName(null)
         // Not a choice anymore, even if the new list does not arrive.
-        setRefusedQueue(queueName)
-        queues.update((answer) => answer && withTakenQueue(answer, queueName))
+        setRefusedQueue(choice)
+        queues.update((answer) => answer && withTakenQueue(answer, choice))
         queues.refresh()
       }
       if (failure.alert) onUncertain()
@@ -230,21 +234,21 @@ function PrinterForm({
             <FieldError id="printer-name-error">{errors.name}</FieldError>
           </Field>
 
-          <Field data-invalid={!!errors.queueName}>
+          <Field data-invalid={!!queueError}>
             <FieldLabel htmlFor="printer-queue">
               Fila do servidor (opcional)
             </FieldLabel>
             <Select
-              value={queueName}
+              value={choice}
               onValueChange={chooseQueue}
               readOnly={saving}
             >
               <SelectTrigger
                 ref={queueRef}
                 id="printer-queue"
-                aria-invalid={!!errors.queueName}
+                aria-invalid={!!queueError}
                 aria-describedby={
-                  errors.queueName
+                  queueError
                     ? "printer-queue-help printer-queue-error"
                     : "printer-queue-help"
                 }
@@ -271,7 +275,7 @@ function PrinterForm({
                 {unlisted && (
                   <SelectItem
                     value={lastChoice}
-                    disabled={lastChoice === refusedQueue}
+                    disabled={lostQueue || lastChoice === refusedQueue}
                   >
                     <QueueLabel name={lastChoice} />
                   </SelectItem>
@@ -292,7 +296,7 @@ function PrinterForm({
               Escolha a fila da impressora no servidor. Você pode vincular
               depois.
             </FieldDescription>
-            <FieldError id="printer-queue-error">{errors.queueName}</FieldError>
+            <FieldError id="printer-queue-error">{queueError}</FieldError>
           </Field>
         </FieldGroup>
 

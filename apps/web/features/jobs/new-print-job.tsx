@@ -17,7 +17,7 @@ import { PrinterPicker } from "@/features/printers/printer-picker"
 import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Progress, ProgressLabel } from "@/components/ui/progress"
-import { fetchPrinters } from "@/features/printers/printers"
+import { fetchPrinters, withRefusedPrinter } from "@/features/printers/printers"
 import { useLoad } from "@/hooks/use-load"
 import { ApiError } from "@/lib/api"
 import {
@@ -184,9 +184,13 @@ export function NewPrintJob() {
           )
         )
         if (err.fields.some((f) => f.field === "printerId")) {
-          // The list is out of date.
+          // The list is out of date. The printer is not a choice again before
+          // a new list says so, and that list may not arrive.
           setChosenPrinterId(null)
           setOptions(null)
+          printers.update(
+            (list) => list && withRefusedPrinter(list, printer.id)
+          )
           printers.refresh()
         }
       } else if (err instanceof ApiError && err.code === "file_too_large") {

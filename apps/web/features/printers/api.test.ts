@@ -9,6 +9,8 @@ import {
   createPrinter,
   deletePrinter,
   fetchPrinters,
+  withRefusedPrinter,
+  type Printer,
 } from "@/features/printers/printers"
 
 afterEach(() => vi.restoreAllMocks())
@@ -80,6 +82,15 @@ describe("an answer of the API", () => {
   })
 })
 
+it("does not offer a refused printer, and only that one", () => {
+  const online = { ...printer, status: "online" } as Printer
+  const other = { ...online, id: "2" }
+  expect(withRefusedPrinter([online, other], "1")).toEqual([
+    { ...online, status: "offline" },
+    other,
+  ])
+})
+
 describe("savePrintServer", () => {
   const saved = { url: "http://pi:631", simulated: false }
   const old = { url: "http://old:631", simulated: false }
@@ -91,6 +102,20 @@ describe("savePrintServer", () => {
   ])("checks the saved address when the answer %s", async (_, answer) => {
     mockApi(answer, json(saved))
     expect(await savePrintServer("http://PI:631/")).toEqual(saved)
+  })
+
+  // The second address of each is what the API saves for the first.
+  it.each([
+    ["http://İ.lab.example:631/", "http://i.lab.example:631"],
+    ["http://ΟΔΟΣ:631", "http://οδοσ:631"],
+  ])("knows %s in the form the API saves", async (typed, url) => {
+    mockApi(lost, json({ url, simulated: false }))
+    expect(await savePrintServer(typed)).toMatchObject({ url })
+  })
+
+  it.each(["", "/"])("does not take no address for %j", async (typed) => {
+    mockApi(lost, json({ url: "", simulated: false }))
+    await expect(savePrintServer(typed)).rejects.toBe(lost)
   })
 
   it.each([

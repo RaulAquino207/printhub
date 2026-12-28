@@ -68,6 +68,11 @@ export async function fetchPrinters(signal?: AbortSignal): Promise<Printer[]> {
   return (await requestJson(PATH, isList, { signal })).printers
 }
 
+/** The same printers after the API refused to print on `id`. */
+export function withRefusedPrinter(printers: Printer[], id: string): Printer[] {
+  return printers.map((p) => (p.id === id ? { ...p, status: "offline" } : p))
+}
+
 export type PrinterInput = Pick<Printer, "name" | "queueName">
 
 export function createPrinter(input: PrinterInput): Promise<Printer> {

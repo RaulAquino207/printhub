@@ -63,11 +63,22 @@ export async function savePrintServer(url: string): Promise<PrintServer> {
     const refused =
       err instanceof ApiError && err.status >= 400 && err.status < 500
     const current = refused ? null : await fetchPrintServer().catch(() => null)
-    // The API saves it in lower case and without the final slash.
-    const saved = current?.url === url.toLowerCase().replace(/\/$/, "")
-    if (current && saved) return current
+    // "" means that no address was ever saved.
+    if (current?.url && current.url === asSaved(url)) return current
     throw err
   }
+}
+
+/**
+ * The form the API saves an address in: without the final slash, and each
+ * character in lower case by itself. toLowerCase on the whole text differs:
+ * it turns "İ" into two characters, and "Σ" depends on its neighbors.
+ */
+function asSaved(url: string) {
+  return Array.from(
+    url.replace(/\/$/, ""),
+    (char) => Array.from(char.toLowerCase())[0]
+  ).join("")
 }
 
 /** Tries an address without saving it. */

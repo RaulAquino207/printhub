@@ -127,16 +127,18 @@ export function queueChoices(
   refused?: string
 ): QueueChoices {
   const own = queues.find((q) => printer && q.linkedPrinterId === printer.id)
+  const taken = queues.filter((q) => q.linkedPrinterId !== null && q !== own)
   // The link stays a choice when the server does not list the queue.
   const name = printer?.queueName
+  const lost = name === refused || taken.some((q) => q.name === name)
   const current =
-    name && (own || name !== refused) ? { name, model: own?.model } : undefined
+    name && (own || !lost) ? { name, model: own?.model } : undefined
   return {
     current,
     free: queues.filter(
       (q) => q.linkedPrinterId === null && q.name !== current?.name
     ),
-    taken: queues.filter((q) => q.linkedPrinterId !== null && q !== own),
+    taken,
   }
 }
 
