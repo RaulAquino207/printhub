@@ -8,9 +8,9 @@ import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { ApiError } from "@/lib/api"
 import { login } from "@/features/auth/auth"
 import { PasswordInput } from "@/features/auth/password-input"
+import { signInErrorMessage } from "@/features/auth/sign-in"
 
 export function SignInForm() {
   const session = useSession()
@@ -31,11 +31,7 @@ export function SignInForm() {
     try {
       session.signIn(await login(username.trim().toLowerCase(), password))
     } catch (err) {
-      setError(
-        err instanceof ApiError && err.code === "invalid_credentials"
-          ? "Usuário ou senha incorretos."
-          : "Não foi possível entrar. Verifique a conexão com a API e tente novamente."
-      )
+      setError(signInErrorMessage(err))
       setPassword("")
     } finally {
       setSubmitting(false)

@@ -38,6 +38,7 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | When jobs are sent, checked, cancelled or cleaned up | `worker/worker.go` |
 | How a PDF is checked and stored | `document/storage.go` |
 | Sign-in and session length | `auth/auth.go` |
+| How many wrong passwords are allowed | `auth/login_limiter.go` |
 | First access, and the username and password rules | `auth/setup.go` |
 | An API route or its JSON | `httpapi/router.go`, then the file of the subject |
 | A table or a query | `store/migrations/` (always a new file), then `store/<subject>.go` |
@@ -127,7 +128,7 @@ Implemented in `apps/api/internal/printer/options.go`: copies, color mode, paper
 | POST | `/api/v1/jobs/{id}/cancel` | Cancel a job → `200`, `404`, or `409 job_not_cancellable` — **Implemented** |
 | GET | `/api/v1/auth/setup` | `{open}`: whether the first account can still be created — **Implemented** |
 | POST | `/api/v1/auth/setup` | JSON `{code, username, password}` → creates the only account and sets the session cookie; `409 setup_closed` when there is one — **Implemented** |
-| POST | `/api/v1/auth/login` | JSON `{username, password}` → sets the session cookie — **Implemented** |
+| POST | `/api/v1/auth/login` | JSON `{username, password}` → sets the session cookie; after 5 wrong passwords in a minute from one address, `429 too_many_attempts` with `Retry-After` — **Implemented** |
 | POST | `/api/v1/auth/logout` | Ends the session and deletes the cookie — **Implemented** |
 | GET | `/api/v1/auth/me` | The signed-in user — **Implemented** |
 

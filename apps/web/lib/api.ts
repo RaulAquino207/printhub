@@ -52,16 +52,19 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
-    readonly fields: FieldError[] = []
+    readonly fields: FieldError[] = [],
+    /** Seconds to wait before trying again, when the API says so. */
+    readonly retryAfter?: number
   ) {
     super(`API error ${status}: ${code}`)
   }
 }
 
 export async function toApiError(res: Response): Promise<ApiError> {
+  const retryAfter = Number(res.headers.get("Retry-After")) || undefined
   try {
-    const body = await res.json()
-    return new ApiError(res.status, body.error.code, body.error.fields)
+    const { error } = await res.json()
+    return new ApiError(res.status, error.code, error.fields, retryAfter)
   } catch {
     return new ApiError(res.status, "unknown_error")
   }

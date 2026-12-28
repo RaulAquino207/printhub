@@ -25,6 +25,16 @@ var (
 	ErrNotFound = errors.New("not found")
 )
 
+// TooManyAttemptsError means the client typed too many wrong passwords, so this
+// one was not checked.
+type TooManyAttemptsError struct {
+	RetryAfter time.Duration
+}
+
+func (e *TooManyAttemptsError) Error() string {
+	return fmt.Sprintf("too many wrong passwords, retry in %v", e.RetryAfter)
+}
+
 // User is an account allowed to use PrintHub.
 type User struct {
 	ID       int64
@@ -56,8 +66,9 @@ var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("printhub-timing-equalizer
 
 // Service implements first access, login and session checks.
 type Service struct {
-	store Store
-	now   func() time.Time
+	store   Store
+	now     func() time.Time
+	limiter *loginLimiter
 
 	setupMu sync.Mutex
 	// setupCode opens first access. It is empty when first access is closed
@@ -67,12 +78,26 @@ type Service struct {
 
 // NewService returns a Service backed by store.
 func NewService(store Store) *Service {
-	return &Service{store: store, now: time.Now}
+	return &Service{store: store, now: time.Now, limiter: newLoginLimiter()}
 }
 
 // Login checks the credentials and starts a session. It returns the session
 // token, which the caller hands to the client (in a cookie) and never stores.
-func (s *Service) Login(ctx context.Context, username, password string) (string, User, error) {
+// A client, such as a network address, that typed too many wrong passwords gets
+// a *TooManyAttemptsError.
+func (s *Service) Login(ctx context.Context, client, username, password string) (string, User, error) {
+	release, wait := s.limiter.reserve(client)
+	if release == nil {
+		return "", User{}, &TooManyAttemptsError{RetryAfter: wait}
+	}
+	token, user, err := s.checkLogin(ctx, username, password)
+	if !errors.Is(err, ErrInvalidCredentials) {
+		release()
+	}
+	return token, user, err
+}
+
+func (s *Service) checkLogin(ctx context.Context, username, password string) (string, User, error) {
 	user, hash, err := s.store.UserByName(ctx, username)
 	switch {
 	case errors.Is(err, ErrNotFound):

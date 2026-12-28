@@ -21,6 +21,7 @@ Tailscale limits who can *reach* PrintHub, but every device on the tailnet (and 
   1. `SameSite=Lax` — the cookie is not attached to cross-site subrequests at all;
   2. **Origin check** — browsers add an `Origin` header to cross-origin and POST requests, and pages cannot forge it;
   3. **custom header** (`X-Requested-With`) — a page on another origin can only add custom headers after a CORS preflight, which our allowlist refuses.
+- **Password guessing**: a limit on wrong passwords makes guessing slow. Each attempt is counted **before** the password is checked and given back if it was not wrong; counting afterwards would let many simultaneous requests through.
 - **Timing attacks on login**: answering faster for unknown usernames reveals which ones exist. Comparing against a dummy hash equalizes the time.
 - **Open redirects**: a `?next=` parameter must only accept local paths, or a crafted link could send users to another site after signing in.
 
@@ -99,7 +100,7 @@ curl -b jar.txt "${H[@]}" -X POST localhost:8080/api/v1/jobs/<id>/cancel
 | argon2id instead of bcrypt | Memory-hard and the modern recommendation; bcrypt is simpler and adequate here |
 | `SameSite=Strict` | Also blocks the cookie on top-level navigations from other sites; no benefit for an API that is never navigated to |
 
-Known limitations: no login rate limiting (bcrypt's cost and the private network are the mitigation for now) and a single account.
+Known limitations: a single account, and the login limit is per address and in memory, so a restart clears it.
 
 ## 6. How to validate
 
@@ -112,4 +113,5 @@ moon run api:dev web:dev
 - `http://localhost:3000/fila` → redirected to `/entrar?next=%2Ffila`; signing in returns to the queue.
 - DevTools → Application → Cookies → `http://localhost:8080`: `printhub_session` is `HttpOnly`, `SameSite=Lax`.
 - `sqlite3 apps/api/data/printhub.db 'SELECT token_hash FROM sessions'` shows 64-character hashes, never the cookie value.
+- Five wrong passwords, then any other: `429 too_many_attempts`, and the page says how many seconds to wait.
 - `curl -X POST localhost:8080/api/v1/auth/login -d '{}'` (no Origin, no header) → `403 csrf_rejected`.

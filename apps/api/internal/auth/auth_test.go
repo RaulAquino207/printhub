@@ -34,14 +34,14 @@ func TestLoginAndSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := s.Login(ctx, "maria", "wrong password"); !errors.Is(err, auth.ErrInvalidCredentials) {
+	if _, _, err := s.Login(ctx, "192.0.2.1", "maria", "wrong password"); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Errorf("wrong password err = %v, want ErrInvalidCredentials", err)
 	}
-	if _, _, err := s.Login(ctx, "nobody", "correct horse"); !errors.Is(err, auth.ErrInvalidCredentials) {
+	if _, _, err := s.Login(ctx, "192.0.2.1", "nobody", "correct horse"); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Errorf("unknown user err = %v, want ErrInvalidCredentials", err)
 	}
 
-	token, user, err := s.Login(ctx, "maria", "correct horse")
+	token, user, err := s.Login(ctx, "192.0.2.1", "maria", "correct horse")
 	if err != nil || token == "" || user.Username != "maria" {
 		t.Fatalf("Login = %q, %+v, %v", token, user, err)
 	}
