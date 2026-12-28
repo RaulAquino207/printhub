@@ -20,6 +20,7 @@ import (
 	"github.com/RaulAquino207/printhub/apps/api/internal/document"
 	"github.com/RaulAquino207/printhub/apps/api/internal/job"
 	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
+	"github.com/RaulAquino207/printhub/apps/api/internal/printing/mock"
 )
 
 // fakeJobStore keeps jobs in memory.
@@ -78,19 +79,28 @@ func (f *fakeWorker) Cancel(_ context.Context, id job.ID) (*job.Job, error) {
 
 const testMaxBytes = 1024
 
-var uploadPrinters = []printer.Printer{
-	{
-		Config: printer.Config{ID: "mono", Name: "Mono", Model: "M", Simulated: true},
-		Status: printer.StatusOnline,
-		Capabilities: printer.Capabilities{
-			ColorModes:   []printer.ColorMode{printer.ColorModeMonochrome},
-			PaperSizes:   []printer.PaperSize{"A4"},
-			Orientations: []printer.Orientation{printer.OrientationPortrait},
-			PageRanges:   true,
-			MaxCopies:    5,
+// uploadPrinters returns "mono", online, and "off", offline.
+func uploadPrinters() *printer.Registry {
+	return printer.NewRegistry(
+		[]printer.Config{
+			{ID: "mono", Name: "Mono", Model: "M", Destination: "q-mono", Simulated: true},
+			{ID: "off", Name: "Off", Destination: "q-off"},
 		},
-	},
-	{Config: printer.Config{ID: "off", Name: "Off"}, Status: printer.StatusOffline},
+		mock.New(
+			mock.Printer{
+				Destination: "q-mono",
+				Status:      printer.StatusOnline,
+				Capabilities: printer.Capabilities{
+					ColorModes:   []printer.ColorMode{printer.ColorModeMonochrome},
+					PaperSizes:   []printer.PaperSize{"A4"},
+					Orientations: []printer.Orientation{printer.OrientationPortrait},
+					PageRanges:   true,
+					MaxCopies:    5,
+				},
+			},
+			mock.Printer{Destination: "q-off", Status: printer.StatusOffline},
+		),
+	)
 }
 
 type uploadEnv struct {
@@ -112,8 +122,8 @@ func newUploadEnv(t *testing.T) *uploadEnv {
 	router := signedIn(NewRouter(Dependencies{
 		Logger:      slog.New(slog.DiscardHandler),
 		CORSOrigins: []string{testOrigin},
-		Printers:    fakeDirectory{printers: uploadPrinters},
-		Jobs:        jobs,
+		Store:       jobs,
+		Jobs:        job.NewService(jobs, uploadPrinters(), worker.Notify),
 		Documents:   docs,
 		Worker:      worker,
 		Auth:        fakeAuth{},
@@ -356,6 +366,49 @@ func TestCreateJobSaveFailureRemovesFile(t *testing.T) {
 	}
 	if files := env.storedFiles(t); len(files) != 0 {
 		t.Errorf("files left behind: %v", files)
+	}
+}
+
+// The file may already be stored when reading the rest of the body fails.
+func TestCreateJobReadFailureRemovesFile(t *testing.T) {
+	const partHeader = "--x\r\nContent-Disposition: form-data; name="
+	file := partHeader + "\"file\"; filename=\"a.pdf\"\r\n\r\n" + string(validPDF) + "\r\n"
+
+	tests := []struct {
+		name     string
+		rest     string // the body after a valid file
+		wantCode int
+		wantErr  string
+	}{
+		{"second file", file + "--x--\r\n", http.StatusBadRequest, "invalid_request"},
+		{"field too large", partHeader + "\"options\"\r\n\r\n" + strings.Repeat("x", maxFieldBytes+1) + "\r\n--x--\r\n", http.StatusBadRequest, "invalid_request"},
+		{"malformed part", "--x\r\nnot a header\r\n\r\n--x--\r\n", http.StatusBadRequest, "invalid_request"},
+		{"cut off", partHeader + "\"options\"\r\n\r\n{", http.StatusBadRequest, "invalid_request"},
+		{"body too large", partHeader + "\"other\"\r\n\r\n" + strings.Repeat("x", testMaxBytes+multipartOverhead) + "\r\n--x--\r\n", http.StatusRequestEntityTooLarge, "file_too_large"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newUploadEnv(t)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/jobs", strings.NewReader(file+tt.rest))
+			req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+			rec := httptest.NewRecorder()
+
+			env.router.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status = %d, want %d; body: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			if code := decodeError(t, rec).Code; code != tt.wantErr {
+				t.Errorf("code = %q, want %q", code, tt.wantErr)
+			}
+			if files := env.storedFiles(t); len(files) != 0 {
+				t.Errorf("files left behind: %v", files)
+			}
+			if len(env.jobs.jobs) != 0 || env.worker.notified != 0 {
+				t.Error("a failed upload must not save a job or wake the worker")
+			}
+		})
 	}
 }
 

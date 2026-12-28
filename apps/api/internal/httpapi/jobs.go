@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"path"
 	"slices"
@@ -23,9 +24,8 @@ import (
 	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
 )
 
-// JobStore persists jobs. *store.Store satisfies it.
+// JobStore reads jobs. *store.Store satisfies it.
 type JobStore interface {
-	SaveJob(ctx context.Context, j *job.Job) error
 	GetJob(ctx context.Context, id job.ID) (*job.Job, error)
 	ListJobs(ctx context.Context, statuses []job.Status, limit int) ([]*job.Job, error)
 }
@@ -33,8 +33,6 @@ type JobStore interface {
 // JobRunner is the background worker as seen by HTTP handlers.
 // *worker.Worker satisfies it.
 type JobRunner interface {
-	// Notify wakes the worker after a job is queued.
-	Notify()
 	// Cancel cancels a job; the error matches job.ErrInvalidTransition when
 	// the job can no longer be cancelled.
 	Cancel(ctx context.Context, id job.ID) (*job.Job, error)
@@ -91,127 +89,109 @@ func (s *server) createJob(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id := job.ID(rand.Text())
-	var (
-		printerID   string
-		optionsJSON []byte
-		doc         job.Document
-		fileStored  bool
-		fileErr     error
-		jobSaved    bool
-	)
+	jobSaved := false
 	// Whatever happens next, a stored file without a saved job is removed.
+	// Removing a file that was never stored does nothing.
 	defer func() {
-		if fileStored && !jobSaved {
-			if err := s.documents.Remove(string(id)); err != nil {
-				s.logger.Error("remove orphan document", "job_id", id, "error", err)
-			}
+		if jobSaved {
+			return
+		}
+		if err := s.documents.Remove(string(id)); err != nil {
+			s.logger.Error("remove orphan document", "job_id", id, "error", err)
 		}
 	}()
 
-	for {
-		part, err := mr.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			s.uploadError(w, err)
-			return
-		}
-
-		switch part.FormName() {
-		case "printerId":
-			var b []byte
-			b, err = readField(part)
-			printerID = strings.TrimSpace(string(b))
-		case "options":
-			optionsJSON, err = readField(part)
-		case "file":
-			if fileStored || fileErr != nil {
-				err = errors.New("more than one file")
-				break
-			}
-			var size int64
-			size, fileErr = s.documents.Save(string(id), part)
-			if fileErr == nil {
-				fileStored = true
-				doc = job.Document{Name: cleanFilename(part.FileName()), SizeBytes: size}
-			}
-		}
-		part.Close()
-
-		if err != nil {
-			s.uploadError(w, err)
-			return
-		}
-		// Content problems are reported with the other fields below; size and
-		// I/O problems end the request now.
-		if fileErr != nil && !errors.Is(fileErr, document.ErrNotPDF) {
-			s.uploadError(w, fileErr)
-			return
-		}
-	}
-
-	var fields []fieldError
-	add := func(field, reason string) { fields = append(fields, fieldError{Field: field, Reason: reason}) }
-
-	switch {
-	case errors.Is(fileErr, document.ErrNotPDF):
-		add("file", "not_pdf")
-	case !fileStored:
-		add("file", "required")
-	}
-
-	var p printer.Printer
-	if printerID == "" {
-		add("printerId", "required")
-	} else {
-		p, err = s.printers.Get(r.Context(), printer.ID(printerID))
-		switch {
-		case errors.Is(err, printer.ErrNotFound):
-			add("printerId", "not_found")
-		case err != nil:
-			s.logger.Error("get printer", "id", printerID, "error", err)
-			writeError(w, http.StatusInternalServerError, "internal_error", "could not create the job")
-			return
-		case p.Status != printer.StatusOnline:
-			add("printerId", "unavailable")
-		}
-	}
-
-	var opts printer.Options
-	if optionsJSON == nil {
-		add("options", "required")
-	} else if opts, err = decodeOptions(optionsJSON); err != nil {
-		add("options", "invalid_format")
-	} else if p.ID != "" && p.Status == printer.StatusOnline {
-		var optsErr *printer.OptionsError
-		if errors.As(opts.Validate(p.Capabilities), &optsErr) {
-			for _, f := range optsErr.Fields {
-				add(f.Field, f.Reason)
-			}
-		}
-	}
-
-	if len(fields) > 0 {
-		writeValidationError(w, fields)
+	req, err := s.readUpload(mr, id)
+	if err != nil {
+		s.uploadError(w, err)
 		return
 	}
-
-	j := job.New(id, job.SnapshotOf(p), doc, opts, time.Now())
 	if user, ok := userFrom(r.Context()); ok {
-		j.CreatedBy = user.Username
+		req.CreatedBy = user.Username
 	}
-	if err := s.jobs.SaveJob(r.Context(), j); err != nil {
-		s.logger.Error("save job", "job_id", id, "error", err)
+
+	j, err := s.jobs.Create(r.Context(), req)
+	var invalid *job.RequestError
+	if errors.As(err, &invalid) {
+		writeValidationError(w, toFieldErrors(invalid.Fields))
+		return
+	}
+	if err != nil {
+		s.logger.Error("create job", "job_id", id, "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not create the job")
 		return
 	}
 	jobSaved = true
-	s.worker.Notify()
 
-	s.logger.Info("job created", "job_id", id, "printer_id", p.ID, "size_bytes", doc.SizeBytes)
+	s.logger.Info("job created", "job_id", id, "printer_id", j.Printer.ID, "size_bytes", j.Document.SizeBytes)
 	w.Header().Set("Location", "/api/v1/jobs/"+string(id))
 	writeJSON(w, http.StatusCreated, toJobResponse(j))
+}
+
+// readUpload turns the multipart body into a request for the job with the
+// given ID. Content problems go into the request, to be answered together;
+// size and I/O problems are returned as errors.
+func (s *server) readUpload(mr *multipart.Reader, id job.ID) (job.Request, error) {
+	req := job.Request{ID: id, DocumentProblem: job.ReasonRequired, OptionsProblem: job.ReasonRequired}
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			return req, nil
+		}
+		if err != nil {
+			return req, err
+		}
+		err = s.readPart(part, &req)
+		part.Close()
+		if err != nil {
+			return req, err
+		}
+	}
+}
+
+func (s *server) readPart(part *multipart.Part, req *job.Request) error {
+	switch part.FormName() {
+	case "printerId":
+		b, err := readField(part)
+		if err != nil {
+			return err
+		}
+		req.PrinterID = printer.ID(strings.TrimSpace(string(b)))
+
+	case "options":
+		b, err := readField(part)
+		if err != nil {
+			return err
+		}
+		req.OptionsProblem = ""
+		if req.Options, err = decodeOptions(b); err != nil {
+			req.OptionsProblem = printer.ReasonInvalidFormat
+		}
+
+	case "file":
+		if req.DocumentProblem != job.ReasonRequired {
+			return errors.New("more than one file")
+		}
+		size, err := s.documents.Save(string(req.ID), part)
+		if errors.Is(err, document.ErrNotPDF) {
+			req.DocumentProblem = job.ReasonNotPDF
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		req.DocumentProblem = ""
+		req.Document = job.Document{Name: cleanFilename(part.FileName()), SizeBytes: size}
+	}
+	return nil
+}
+
+func toFieldErrors(fields []printer.FieldError) []fieldError {
+	out := make([]fieldError, len(fields))
+	for i, f := range fields {
+		out[i] = fieldError(f)
+	}
+	return out
 }
 
 // uploadError answers for failures while reading the body.
@@ -311,7 +291,7 @@ func (s *server) listJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	jobs, err := s.jobs.ListJobs(r.Context(), statuses, limit)
+	jobs, err := s.store.ListJobs(r.Context(), statuses, limit)
 	if err != nil {
 		s.logger.Error("list jobs", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not list jobs")
@@ -328,7 +308,7 @@ func (s *server) listJobs(w http.ResponseWriter, r *http.Request) {
 func (s *server) getJob(w http.ResponseWriter, r *http.Request) {
 	id := job.ID(chi.URLParam(r, "id"))
 
-	j, err := s.jobs.GetJob(r.Context(), id)
+	j, err := s.store.GetJob(r.Context(), id)
 	if errors.Is(err, job.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "job_not_found", "job not found")
 		return

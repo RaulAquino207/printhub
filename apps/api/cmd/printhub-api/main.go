@@ -20,6 +20,7 @@ import (
 	"github.com/RaulAquino207/printhub/apps/api/internal/auth"
 	"github.com/RaulAquino207/printhub/apps/api/internal/document"
 	"github.com/RaulAquino207/printhub/apps/api/internal/httpapi"
+	"github.com/RaulAquino207/printhub/apps/api/internal/job"
 	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
 	"github.com/RaulAquino207/printhub/apps/api/internal/printing/cups"
 	"github.com/RaulAquino207/printhub/apps/api/internal/printing/mock"
@@ -196,7 +197,7 @@ func run(logger *slog.Logger) error {
 	logger.Info("printing provider ready", "provider", cfg.provider, "printers", len(printerConfigs))
 	printers := printer.NewRegistry(printerConfigs, provider)
 
-	jobs := worker.New(worker.Config{
+	printWorker := worker.New(worker.Config{
 		Store:     db,
 		Printers:  printers,
 		Provider:  provider,
@@ -206,7 +207,7 @@ func run(logger *slog.Logger) error {
 	})
 
 	// Before accepting uploads, so the cleanup never races with one.
-	if err := jobs.CleanDocuments(ctx); err != nil {
+	if err := printWorker.CleanDocuments(ctx); err != nil {
 		return fmt.Errorf("clean documents: %w", err)
 	}
 
@@ -225,7 +226,7 @@ func run(logger *slog.Logger) error {
 	// order, so it also stops before the database is closed.
 	workerCtx, stopWorker := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
-	wg.Go(func() { jobs.Run(workerCtx) })
+	wg.Go(func() { printWorker.Run(workerCtx) })
 	defer func() {
 		stopWorker()
 		wg.Wait()
@@ -238,9 +239,10 @@ func run(logger *slog.Logger) error {
 			Logger:      logger,
 			CORSOrigins: cfg.corsOrigins,
 			Printers:    printers,
-			Jobs:        db,
+			Store:       db,
+			Jobs:        job.NewService(db, printers, printWorker.Notify),
 			Documents:   documents,
-			Worker:      jobs,
+			Worker:      printWorker,
 			Auth:        sessions,
 
 			CookieSecure: cfg.cookieSecure,

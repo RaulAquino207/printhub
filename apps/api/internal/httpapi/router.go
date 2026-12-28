@@ -8,6 +8,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/RaulAquino207/printhub/apps/api/internal/job"
 )
 
 // Dependencies are everything the HTTP layer needs, passed explicitly by main.
@@ -17,7 +19,8 @@ type Dependencies struct {
 	// cross-origin (e.g. the web app).
 	CORSOrigins []string
 	Printers    PrinterDirectory
-	Jobs        JobStore
+	Store       JobStore
+	Jobs        *job.Service
 	Documents   DocumentStore
 	Worker      JobRunner
 	Auth        Authenticator
@@ -31,7 +34,8 @@ type Dependencies struct {
 type server struct {
 	logger       *slog.Logger
 	printers     PrinterDirectory
-	jobs         JobStore
+	store        JobStore
+	jobs         *job.Service
 	documents    DocumentStore
 	worker       JobRunner
 	auth         Authenticator
@@ -43,6 +47,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	s := &server{
 		logger:    deps.Logger,
 		printers:  deps.Printers,
+		store:     deps.Store,
 		jobs:      deps.Jobs,
 		documents: deps.Documents,
 		worker:    deps.Worker,

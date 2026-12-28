@@ -1,0 +1,116 @@
+package job
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
+)
+
+// Reasons reported for an invalid Request, next to the printer.Reason* ones.
+// They are stable codes, not messages.
+const (
+	ReasonRequired    = "required"
+	ReasonNotPDF      = "not_pdf"
+	ReasonNotFound    = "not_found"
+	ReasonUnavailable = "unavailable"
+)
+
+// Request is what a user asks to print. Whoever reads it reports a document or
+// options that could not be read as a problem (a Reason*), so that every
+// invalid field is answered at once.
+type Request struct {
+	ID              ID
+	PrinterID       printer.ID
+	Document        Document
+	DocumentProblem string
+	Options         printer.Options
+	OptionsProblem  string
+	CreatedBy       string
+}
+
+// RequestError lists every invalid field of a Request.
+type RequestError struct {
+	Fields []printer.FieldError
+}
+
+func (e *RequestError) Error() string {
+	return fmt.Sprintf("invalid print request: %v", e.Fields)
+}
+
+// ValidateRequest decides whether a request can become a job on p, the printer
+// it names, or nil when there is no such printer. Options are only checked
+// against a printer that is online: the others may not report what they support.
+func ValidateRequest(req Request, p *printer.Printer) []printer.FieldError {
+	var fields []printer.FieldError
+	add := func(field, reason string) {
+		fields = append(fields, printer.FieldError{Field: field, Reason: reason})
+	}
+	online := p != nil && p.Status == printer.StatusOnline
+
+	if req.DocumentProblem != "" {
+		add("file", req.DocumentProblem)
+	}
+
+	switch {
+	case req.PrinterID == "":
+		add("printerId", ReasonRequired)
+	case p == nil:
+		add("printerId", ReasonNotFound)
+	case !online:
+		add("printerId", ReasonUnavailable)
+	}
+
+	if req.OptionsProblem != "" {
+		add("options", req.OptionsProblem)
+	} else if online {
+		var invalid *printer.OptionsError
+		if errors.As(req.Options.Validate(p.Capabilities), &invalid) {
+			fields = append(fields, invalid.Fields...)
+		}
+	}
+	return fields
+}
+
+// Store saves jobs. *store.Store satisfies it.
+type Store interface {
+	SaveJob(ctx context.Context, j *Job) error
+}
+
+// Service creates print jobs.
+type Service struct {
+	store    Store
+	printers *printer.Registry
+	onQueued func()
+}
+
+// NewService returns a Service. It calls onQueued after each job is saved, to
+// wake whoever prints it.
+func NewService(store Store, printers *printer.Registry, onQueued func()) *Service {
+	return &Service{store: store, printers: printers, onQueued: onQueued}
+}
+
+// Create queues a job, or returns a *RequestError when the request is invalid.
+func (s *Service) Create(ctx context.Context, req Request) (*Job, error) {
+	var target *printer.Printer
+	p, err := s.printers.Get(ctx, req.PrinterID)
+	if err == nil {
+		target = &p
+	} else if !errors.Is(err, printer.ErrNotFound) {
+		return nil, fmt.Errorf("get printer %s: %w", req.PrinterID, err)
+	}
+
+	if fields := ValidateRequest(req, target); len(fields) > 0 {
+		return nil, &RequestError{Fields: fields}
+	}
+
+	j := New(req.ID, SnapshotOf(p), req.Document, req.Options, time.Now())
+	j.CreatedBy = req.CreatedBy
+	if err := s.store.SaveJob(ctx, j); err != nil {
+		return nil, err
+	}
+	s.onQueued()
+	return j, nil
+}
