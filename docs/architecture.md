@@ -38,6 +38,7 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | When jobs are sent, checked, cancelled or cleaned up | `worker/worker.go` |
 | How a PDF is checked and stored | `document/storage.go` |
 | Sign-in and session length | `auth/auth.go` |
+| How many wrong passwords are allowed | `auth/login_limiter.go` |
 | First access, and the username and password rules | `auth/setup.go` |
 | An API route or its JSON | `httpapi/router.go`, then the file of the subject |
 | A table or a query | `store/migrations/` (always a new file), then `store/<subject>.go` |
