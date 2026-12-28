@@ -8,43 +8,39 @@ There is no production deploy yet (roadmap milestones 14 to 16): PrintHub runs o
 
 ## Back up
 
-Everything to keep is in one folder: the database (users, sessions, jobs) and the documents of unfinished jobs. The commands below call it `DATA`. If you set `PRINTHUB_DATA_DIR`, put that folder there, as an absolute path.
+Everything to keep is in one folder, and the commands below call it `DATA`. If you set `PRINTHUB_DATA_DIR`, put that folder there, as an absolute path. The backup leaves out the uploaded documents, so **a restore never prints anything**: a job that was still waiting shows up as failed, and you send it again.
 
-1. In the print queue, wait until every job is finished, or cancel it. A job saved as unfinished would **print again** after a restore.
-2. Stop the app: `Ctrl+C` in the terminal that runs `moon run api:dev web:dev`.
-3. Check that no job was left. This must print nothing; if it prints a file, start the app and go back to step 1:
+1. Stop the app: `Ctrl+C` in the terminal that runs `moon run api:dev web:dev`.
+2. Copy the folder:
 
 ```bash
 DATA=apps/api/data
-ls "$DATA/documents"
-```
-
-4. Copy the folder, in the same terminal:
-
-```bash
 mkdir -m 700 -p ~/printhub-backups
-tar -czf ~/printhub-backups/printhub-$(date +%F).tar.gz -C "$DATA" .
+tar -czf ~/printhub-backups/printhub-$(date +%F).tar.gz --exclude documents -C "$DATA" .
 ```
 
 A second backup on the same day replaces the first one.
 
 ## Restore
 
+On a new computer, first follow **Run** in the [README](../README.md#run), so that the data folder exists.
+
 1. Stop the app.
-2. Move the current data out of the way, then unpack the backup. Use the date of the file you want:
+2. Run this with the date of the backup you want. It unpacks into a new folder and changes your data only if the backup is good:
 
 ```bash
-ls ~/printhub-backups
 DATA=apps/api/data
-mv "$DATA" ~/printhub-backups/data-before-restore-$(date +%F-%H%M)
-mkdir -m 700 "$DATA"
-tar -xzf ~/printhub-backups/printhub-2026-12-28.tar.gz -C "$DATA"
+BACKUP=~/printhub-backups/printhub-2026-12-28.tar.gz
+NEW=$(mktemp -d ~/printhub-backups/new.XXXXXX)
+tar -xzf "$BACKUP" -C "$NEW" && test -f "$NEW/printhub.db" &&
+  mv "$DATA" ~/printhub-backups/data-before-restore-$(date +%F-%H%M%S) &&
+  mv "$NEW" "$DATA" && echo "Restored"
 ```
 
-3. Before you start the app, run `ls "$DATA/documents"`. If it prints a file, the backup has an unfinished job, which prints as soon as the API starts.
+3. If it does not say `Restored`, stop here. Your data is still in `DATA` or, if the last move failed, in `data-before-restore-…`.
 4. Start the app, sign in and check the print queue. Then delete the `data-before-restore-…` folder.
 
-**Last tested restore:** 2026-12-28, on Linux with temporary copies, for the default folder and for a `PRINTHUB_DATA_DIR`. One user and one finished job came back identical.
+**Last tested restore:** 2026-12-28, on Linux with temporary copies, for the default folder and for a `PRINTHUB_DATA_DIR`. A user and a finished job came back identical, a waiting job came back as failed without printing, and a missing or damaged backup left the data untouched.
 
 ## Logs
 
