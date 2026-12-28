@@ -12,6 +12,7 @@ import (
 	"slices"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/RaulAquino207/printhub/apps/api/internal/job"
 )
@@ -66,6 +67,19 @@ func readFile(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return content
+}
+
+func fileNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
 }
 
 // activeDB creates a closed database with one job, "current".
@@ -156,6 +170,13 @@ func TestRestoreRefusesBadBackups(t *testing.T) {
 		"another app":   writeFile(t, nil),
 		"newer version": writeFile(t, good),
 	}
+	for _, statement := range []string{
+		"DROP TABLE sessions", "DROP TABLE users", "DROP TABLE job_transitions",
+		"DROP INDEX jobs_status", "ALTER TABLE users DROP COLUMN password_hash",
+	} {
+		files[statement] = writeFile(t, good)
+		execSQL(t, files[statement], statement)
+	}
 	execSQL(t, files["another app"], `CREATE TABLE notes (id INTEGER)`)
 	execSQL(t, files["newer version"], `INSERT INTO schema_migrations VALUES (999, 'future', '')`)
 
@@ -170,6 +191,7 @@ func TestRestoreRefusesBadBackups(t *testing.T) {
 
 	path := activeDB(t)
 	before := readFile(t, path)
+	folder := fileNames(t, filepath.Dir(path))
 	for name, file := range files {
 		if _, err := Restore(context.Background(), file, path, restoredReason); err == nil {
 			t.Fatalf("%s: Restore accepted it", name)
@@ -177,8 +199,8 @@ func TestRestoreRefusesBadBackups(t *testing.T) {
 		if !bytes.Equal(before, readFile(t, path)) {
 			t.Fatalf("%s: the current database changed", name)
 		}
-		if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) != 1 {
-			t.Fatalf("%s: left files behind: %v", name, entries)
+		if got := fileNames(t, filepath.Dir(path)); !slices.Equal(got, folder) {
+			t.Fatalf("%s: left files behind: %v", name, got)
 		}
 	}
 }
@@ -219,6 +241,63 @@ func TestRestoreRefusesWhileTheDatabaseIsOpen(t *testing.T) {
 	}
 	if _, err := running.GetJob(ctx, "current"); err != nil {
 		t.Errorf("the open database lost its job: %v", err)
+	}
+}
+
+// An API that starts during a restore must wait and use the restored file, not
+// the one that is being replaced.
+func TestOpenDuringARestoreUsesTheRestoredDatabase(t *testing.T) {
+	ctx := context.Background()
+	file := writeBackup(t, newJob("restored", t0))
+	for round := range 10 {
+		path := activeDB(t)
+		done := make(chan error, 1)
+		go func() {
+			_, err := Restore(ctx, file, path, restoredReason)
+			done <- err
+		}()
+		// The staging folder shows that the restore has started.
+		for len(fileNames(t, filepath.Dir(path))) < 3 {
+			time.Sleep(time.Millisecond)
+		}
+
+		s := openTestStore(t, path)
+		if _, err := s.GetJob(ctx, "restored"); err != nil {
+			t.Errorf("round %d: the API opened the replaced database: %v", round, err)
+		}
+		s.Close()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestFileNamesAreLiteral(t *testing.T) {
+	ctx := context.Background()
+	for _, name := range []string{"file:snapshot.db", "what?mode=ro.db", "50%25 #1.db", "it's.db", ":memory:"} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			saved := openTestStore(t, "active.db")
+			saveJobs(t, saved, newJob("j1", t0))
+			saved.Close()
+
+			if err := Backup(ctx, "active.db", name); err != nil {
+				t.Fatalf("Backup: %v", err)
+			}
+			if _, err := Restore(ctx, name, filepath.Join("restored", name), restoredReason); err != nil {
+				t.Fatalf("Restore: %v", err)
+			}
+			s := openTestStore(t, filepath.Join("restored", name))
+			defer s.Close()
+			if _, err := s.GetJob(ctx, "j1"); err != nil {
+				t.Error(err)
+			}
+			want := []string{"active.db", "active.db.lock", name, "restored"}
+			slices.Sort(want)
+			if got := fileNames(t, "."); !slices.Equal(got, want) {
+				t.Errorf("files = %v, want %v", got, want)
+			}
+		})
 	}
 }
 

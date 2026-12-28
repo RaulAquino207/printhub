@@ -6,12 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
-
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // ErrInUse is returned when a restore finds the database open in a running API.
@@ -26,6 +25,11 @@ func Backup(ctx context.Context, path, backupPath string) error {
 	}
 	defer db.Close()
 
+	// SQLite would read a leading "file:" as a URL.
+	backupPath, err = filepath.Abs(backupPath)
+	if err != nil {
+		return err
+	}
 	// SQLite fills an empty file, so creating it here sets its permissions
 	// and refuses to replace an older backup.
 	f, err := os.OpenFile(backupPath, os.O_CREATE|os.O_EXCL, 0o600)
@@ -49,6 +53,15 @@ func Restore(ctx context.Context, backupPath, path, failReason string) (previous
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	lock, err := lockFile(path, syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return "", ErrInUse
+	}
+	if err != nil {
+		return "", err
+	}
+	defer lock.Close()
+
 	staging, err := os.MkdirTemp(dir, "restore-*")
 	if err != nil {
 		return "", err
@@ -59,17 +72,10 @@ func Restore(ctx context.Context, backupPath, path, failReason string) (previous
 	if err := Backup(ctx, backupPath, staged); err != nil {
 		return "", err
 	}
-	if err := failUnfinished(ctx, staged, failReason); err != nil {
-		return "", fmt.Errorf("prepare %s: %w", backupPath, err)
-	}
-	if err := foldWAL(ctx, staged); err != nil {
+	if err := prepare(ctx, staged, failReason); err != nil {
 		return "", fmt.Errorf("prepare %s: %w", backupPath, err)
 	}
 
-	// Other errors mean a damaged database, which a restore must still replace.
-	if err := foldWAL(ctx, path); errors.Is(err, ErrInUse) {
-		return "", err
-	}
 	previousDir, err = os.MkdirTemp(dir, "before-restore-*")
 	if err != nil {
 		return "", err
@@ -88,7 +94,7 @@ func openHealthy(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", path+"?_busy_timeout=5000")
+	db, err := openFile(path, url.Values{"_busy_timeout": {"5000"}})
 	if err != nil {
 		return nil, err
 	}
@@ -121,50 +127,63 @@ func checkHealth(ctx context.Context, db *sql.DB, size int64) error {
 	return db.QueryRowContext(ctx, `SELECT version FROM schema_migrations LIMIT 1`).Scan(&version)
 }
 
-func failUnfinished(ctx context.Context, path, reason string) error {
+// prepare migrates the staged database, checks its schema and fails its
+// unfinished jobs.
+func prepare(ctx context.Context, path, failReason string) error {
 	s, err := Open(ctx, path)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
 
+	if err := s.checkSchema(ctx, path+".empty"); err != nil {
+		return err
+	}
 	jobs, err := s.ListUnfinished(ctx)
 	if err != nil {
 		return err
 	}
 	for _, j := range jobs {
-		if err := j.Fail(reason, time.Now()); err != nil {
+		if err := j.Fail(failReason, time.Now()); err != nil {
 			return err
 		}
 		if err := s.SaveJob(ctx, j); err != nil {
 			return err
 		}
 	}
-	return nil
-}
-
-// foldWAL moves the write-ahead log into the database file, so that the file
-// is complete on its own. SQLite only allows it when no other process has the
-// database open.
-func foldWAL(ctx context.Context, path string) error {
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	var mode string
-	err = db.QueryRowContext(ctx, `PRAGMA journal_mode = DELETE`).Scan(&mode)
-	var sqliteErr *sqlite.Error
-	if errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY {
-		return ErrInUse
-	}
+	// Move the write-ahead log into the file, so it is complete on its own.
+	_, err = s.db.ExecContext(ctx, `PRAGMA journal_mode = DELETE`)
 	return err
 }
 
+// checkSchema compares the tables, indexes and columns with those of a new
+// database, created at emptyPath.
+func (s *Store) checkSchema(ctx context.Context, emptyPath string) error {
+	empty, err := Open(ctx, emptyPath)
+	if err != nil {
+		return err
+	}
+	defer empty.Close()
+
+	const query = `SELECT group_concat(line, char(10)) FROM (
+		SELECT type || ' ' || name || ' ' || COALESCE(
+			(SELECT group_concat(c.name) FROM pragma_table_info(s.name) c), '') AS line
+		FROM sqlite_schema s ORDER BY line)`
+	var got, want string
+	if err := s.db.QueryRowContext(ctx, query).Scan(&got); err != nil {
+		return err
+	}
+	if err := empty.db.QueryRowContext(ctx, query).Scan(&want); err != nil {
+		return err
+	}
+	if got != want {
+		return errors.New("its tables are not the ones PrintHub uses")
+	}
+	return nil
+}
+
 // swap moves the database at path into previousDir and staged into its place.
-// The log files only exist if the old database was damaged; left behind, they
-// would be applied to the new one.
+// Log files left behind would be applied to the new database.
 func swap(staged, path, previousDir string) error {
 	for _, p := range []string{path, path + "-wal", path + "-shm"} {
 		err := os.Rename(p, filepath.Join(previousDir, filepath.Base(p)))
