@@ -81,7 +81,6 @@ export function PrinterEditor({
       disablePointerDismissal
     >
       <DialogContent
-        showCloseButton={false}
         finalFocus={finalFocus}
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
       >
