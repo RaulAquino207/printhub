@@ -6,7 +6,12 @@ import {
   validateFirstAccess,
 } from "@/features/auth/first-access"
 
-const valid = { code: "abc", username: "maria", password: "correct horse" }
+const valid = {
+  code: "abc",
+  username: "maria",
+  password: "correct horse",
+  confirmation: "correct horse",
+}
 
 /** The fields with an error when one value of a valid form changes. */
 function invalidFields(change: Partial<typeof valid>) {
@@ -16,11 +21,17 @@ function invalidFields(change: Partial<typeof valid>) {
 describe("validateFirstAccess", () => {
   it("reports every empty field at once", () => {
     expect(
-      validateFirstAccess({ code: "", username: "", password: "" })
+      validateFirstAccess({
+        code: "",
+        username: "",
+        password: "",
+        confirmation: "",
+      })
     ).toEqual({
       code: "Informe o código de primeiro acesso.",
       username: "Informe o usuário.",
       password: "Informe a senha.",
+      confirmation: "Repita a senha.",
     })
   })
 
@@ -43,19 +54,41 @@ describe("validateFirstAccess", () => {
     "é".repeat(36),
     " ".repeat(8),
   ])("accepts the password %j", (password) =>
-    expect(invalidFields({ password })).toEqual([])
+    expect(invalidFields({ password, confirmation: password })).toEqual([])
   )
 
   it.each(["1234567", "ééé", "a".repeat(73), "é".repeat(37), "🖨".repeat(19)])(
     "rejects the password %j",
-    (password) => expect(invalidFields({ password })).toEqual(["password"])
+    (password) =>
+      expect(invalidFields({ password, confirmation: password })).toEqual([
+        "password",
+      ])
+  )
+
+  // Compared as typed: no trimming, no case or accent folding.
+  it.each(["correct horsE", "correct horse ", "correct hors", "córrect horse"])(
+    "rejects the confirmation %j",
+    (confirmation) =>
+      expect(validateFirstAccess({ ...valid, confirmation })).toEqual({
+        confirmation: "As senhas não são iguais.",
+      })
   )
 })
 
-it("normalizes everything but the password", () => {
+it("normalizes everything but the passwords", () => {
   expect(
-    normalize({ code: " abc\n", username: " Maria ", password: " Se nha " })
-  ).toEqual({ code: "abc", username: "maria", password: " Se nha " })
+    normalize({
+      code: " abc\n",
+      username: " Maria ",
+      password: " Se nha ",
+      confirmation: " Se nha ",
+    })
+  ).toEqual({
+    code: "abc",
+    username: "maria",
+    password: " Se nha ",
+    confirmation: " Se nha ",
+  })
 })
 
 it("translates the fields refused by the API", () => {

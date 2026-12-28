@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { ApiError } from "@/lib/api"
 import { createFirstAccount } from "@/features/auth/auth"
+import { PasswordInput } from "@/features/auth/password-input"
 import { checkSession } from "@/features/auth/session"
 import {
   errorsFromApi,
@@ -53,12 +54,25 @@ const fields: {
     type: "password",
     autoComplete: "new-password",
   },
+  {
+    name: "confirmation",
+    label: "Confirmar senha",
+    help: "Digite a mesma senha de novo.",
+    type: "password",
+    autoComplete: "new-password",
+  },
 ]
 
 /** Creates the only account, with the code from the API log, and signs in. */
 export function FirstAccessForm() {
   const session = useSession()
-  const [values, setValues] = useState({ code: "", username: "", password: "" })
+  const [values, setValues] = useState({
+    code: "",
+    username: "",
+    password: "",
+    confirmation: "",
+  })
+  const [passwordsVisible, setPasswordsVisible] = useState(false)
   const [errors, setErrors] = useState<FirstAccessErrors>({})
   const [status, setStatus] = useState<
     "editing" | "submitting" | "failed" | "closed"
@@ -77,6 +91,16 @@ export function FirstAccessForm() {
     const first = fields.find(({ name }) => errors[name])
     if (first)
       formRef.current?.querySelector<HTMLElement>(`#${first.name}`)?.focus()
+  }
+
+  function change(name: FirstAccessField, value: string) {
+    setValues({ ...values, [name]: value })
+    setErrors({
+      ...errors,
+      [name]: undefined,
+      // "Not the same" may no longer be true when either password changes.
+      ...(name === "password" && { confirmation: undefined }),
+    })
   }
 
   async function submit(e: React.FormEvent) {
@@ -128,28 +152,34 @@ export function FirstAccessForm() {
         <FieldGroup className="gap-5">
           {fields.map(({ name, label, help, type, autoComplete }) => {
             const error = errors[name]
+            const input = {
+              id: name,
+              autoComplete,
+              autoCapitalize: "none",
+              spellCheck: false,
+              required: true,
+              "aria-invalid": !!error,
+              "aria-describedby": error
+                ? `${name}-help ${name}-error`
+                : `${name}-help`,
+              readOnly: submitting,
+              className: "h-11 read-only:bg-muted md:h-9",
+              value: values[name],
+              onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+                change(name, e.target.value),
+            }
             return (
               <Field key={name} data-invalid={!!error}>
                 <FieldLabel htmlFor={name}>{label}</FieldLabel>
-                <Input
-                  id={name}
-                  type={type}
-                  autoComplete={autoComplete}
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  required
-                  aria-invalid={!!error}
-                  aria-describedby={
-                    error ? `${name}-help ${name}-error` : `${name}-help`
-                  }
-                  readOnly={submitting}
-                  className="h-11 read-only:bg-muted md:h-9"
-                  value={values[name]}
-                  onChange={(e) => {
-                    setValues({ ...values, [name]: e.target.value })
-                    setErrors({ ...errors, [name]: undefined })
-                  }}
-                />
+                {type === "password" ? (
+                  <PasswordInput
+                    {...input}
+                    visible={passwordsVisible}
+                    onVisibleChange={setPasswordsVisible}
+                  />
+                ) : (
+                  <Input {...input} />
+                )}
                 <div className="flex flex-col gap-1">
                   <FieldDescription id={`${name}-help`}>
                     {help}

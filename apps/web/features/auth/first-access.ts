@@ -1,6 +1,6 @@
 import type { FieldError } from "@/lib/api"
 
-export type FirstAccessField = "code" | "username" | "password"
+export type FirstAccessField = "code" | "username" | "password" | "confirmation"
 export type FirstAccessValues = Record<FirstAccessField, string>
 export type FirstAccessErrors = Partial<Record<FirstAccessField, string>>
 
@@ -20,20 +20,27 @@ const messages: Record<
     required: "Informe a senha.",
     invalid: "Confira o tamanho da senha.",
   },
+  confirmation: {
+    required: "Repita a senha.",
+    invalid: "As senhas não são iguais.",
+  },
 }
 
 export const INVALID_CODE: FirstAccessErrors = { code: messages.code.invalid }
 
-/** What is sent for what was typed. The password is never changed. */
+/** Cleans what was typed. The passwords are never changed. */
 export function normalize(values: FirstAccessValues): FirstAccessValues {
   return {
+    ...values,
     code: values.code.trim(),
     username: values.username.trim().toLowerCase(),
-    password: values.password,
   }
 }
 
-/** Same rules as the API (auth.ValidateCredentials), on normalized values. */
+/**
+ * Same rules as the API (auth.ValidateCredentials), on normalized values, plus
+ * the confirmation, which exists only here.
+ */
 export function validateFirstAccess(
   values: FirstAccessValues
 ): FirstAccessErrors {
@@ -49,6 +56,10 @@ export function validateFirstAccess(
   if (!values.password) errors.password = messages.password.required
   else if (passwordBytes < 8 || passwordBytes > 72)
     errors.password = messages.password.invalid
+
+  if (!values.confirmation) errors.confirmation = messages.confirmation.required
+  else if (values.confirmation !== values.password)
+    errors.confirmation = messages.confirmation.invalid
 
   return errors
 }

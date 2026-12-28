@@ -24,7 +24,11 @@ export async function fetchFirstAccessOpen(): Promise<boolean> {
 }
 
 /** Creates the only account and signs it in. */
-export async function createFirstAccount(account: {
+export async function createFirstAccount({
+  code,
+  username,
+  password,
+}: {
   code: string
   username: string
   password: string
@@ -32,7 +36,7 @@ export async function createFirstAccount(account: {
   const res = await apiFetch("/api/v1/auth/setup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(account),
+    body: JSON.stringify({ code, username, password }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })
   if (!res.ok) throw await toApiError(res)
