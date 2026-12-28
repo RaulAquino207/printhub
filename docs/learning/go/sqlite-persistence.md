@@ -72,9 +72,9 @@ A migration is a numbered, immutable script. The database records which versions
 
 ### Recovering after a restart
 
-`Store.ListUnfinished` returns every job in a non-terminal status (`queued`, `processing`, `submitted`, `printing`), oldest first, with full history. Today the API only logs how many it found; the worker (milestone 8) will reconcile them with this policy:
+`Store.ListUnfinished` returns every job in a non-terminal status (`queued`, `processing`, `submitted`, `printing`), oldest first, with full history. After a restart, the worker reconciles them with this policy:
 
-| Status at restart | What we know | Planned action |
+| Status at restart | What we know | Action |
 |---|---|---|
 | `queued` | The provider never saw it | Put it back in the queue |
 | `processing` | The document may or may not have reached the provider, and there is no provider job ID to ask about | Mark `failed` ("interrupted during submission"): printing twice is worse than asking the user to resubmit |

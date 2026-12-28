@@ -6,25 +6,55 @@ Status labels used in this document: **Implemented**, **Simulated**, **Planned**
 
 ## Overview
 
-```text
-                     local development                              production (Planned, later milestone)
-Browser ──> http://localhost:3000  (web, next dev)        Browser ──Tailscale──> Traefik
-   │                                                                 ├── printhub.homelab      ──> web container
-   └──────> http://localhost:8080  (api, go)                         └── api.printhub.homelab  ──> api container
-                │                                                                                   │
-                └── MockPrintingProvider (Simulated)                     CUPS/IPP provider ──Wi-Fi──> Raspberry Pi Zero WH
-                                                                                                     └── USB hub ──> M1132, CP1215
+```mermaid
+flowchart LR
+  B["Browser"] --> W["Web<br/>apps/web"]
+  B -->|"JSON, session cookie"| H["HTTP entry<br/>internal/httpapi"]
+  subgraph API["API, one Go program (apps/api)"]
+    H --> S["Subjects<br/>auth, job, printer, document"]
+    H --> K["Worker<br/>internal/worker"]
+    K --> S
+    S -.->|"small interfaces"| D
+    H & K --> D["Store<br/>internal/store"]
+    K --> P["Provider<br/>mock or cups"]
+  end
+  D --> Q[("SQLite")]
+  P -->|"IPP"| C["CUPS<br/>Raspberry Pi (Planned)"]
 ```
 
+Subjects never import `httpapi` or `store`; only `store` writes SQL. `cmd/printhub-api` creates the parts and connects them.
+
 The web and the API are separate applications in one monorepo. They are developed, built and (later) deployed independently ([ADR 0002](adr/0002-separate-frontend-and-api-deployments.md)) and talk over HTTP across origins ([ADR 0003](adr/0003-subdomain-routing-and-cors.md)).
+
+## To change X, open Y
+
+API paths are in `apps/api/internal`, web paths in `apps/web`.
+
+| To change | Open |
+|---|---|
+| When a print job is accepted | `job/service.go` (`ValidateRequest`) |
+| Which print options are valid | `printer/options.go` (`Validate`) |
+| The job states and what can follow each one | `job/job.go` |
+| When jobs are sent, checked, cancelled or cleaned up | `worker/worker.go` |
+| How a PDF is checked and stored | `document/storage.go` |
+| Sign-in, passwords and session length | `auth/auth.go` |
+| An API route or its JSON | `httpapi/router.go`, then the file of the subject |
+| A table or a query | `store/migrations/` (always a new file), then `store/<subject>.go` |
+| The simulated printers | `printing/mock` |
+| How PrintHub talks to CUPS | `printing/cups` |
+| A setting (environment variable) | `../cmd/printhub-api/main.go` and the README |
+| The new print job screen | `components/new-print-job.tsx` |
+| The print queue screen | `components/print-queue.tsx` |
+| The text or icon of a job status, or an error message | `lib/messages.ts`, `components/job-status-label.tsx` |
+| Colors, spacing and fonts | `app/globals.css` |
 
 ## Components
 
 | Component | Location | Responsibility | Status |
 |---|---|---|---|
 | Web | `apps/web` | Next.js App Router UI in pt-BR: new print job, print queue | Implemented: shell, API status, new print job flow (upload, options, live status, cancel), approximate document preview (pdf.js), JPG/PNG converted to PDF in the browser, print queue |
-| API | `apps/api` | Go + Chi HTTP API: printers, capabilities, uploads, jobs, auth | Implemented: health, CORS, printers |
-| Database | SQLite file owned by the API (`PRINTHUB_DATA_DIR/printhub.db`) | Jobs and their history; later users and sessions. Printers stay in configuration for now | Implemented: jobs |
+| API | `apps/api` | Go + Chi HTTP API: printers, capabilities, uploads, jobs, auth | Implemented |
+| Database | SQLite file owned by the API (`PRINTHUB_DATA_DIR/printhub.db`) | Jobs and their history, users and sessions. Printers come from the provider, not from the database | Implemented |
 | Authentication | `apps/api/internal/auth` + `/api/v1/auth/*` | Users (created with `printhub-api user add`), bcrypt passwords, 30-day sessions in an HttpOnly cookie, CSRF checks | Implemented |
 | Job worker | `apps/api/internal/worker`, one goroutine in the API process | Moves jobs through their lifecycle, talks to the provider, recovers interrupted jobs, removes finished documents | Implemented |
 | Mock provider | `apps/api/internal/printing/mock` | Simulated printers, capabilities, success, failure, offline, cancellation | Implemented (Simulated): jobs take 2 s queued + 5 s printing; "Laser com defeito" always fails |
@@ -53,7 +83,7 @@ The contract is versioned JSON under `/api/v1`. The web adapts the options it sh
 
 ## Job lifecycle
 
-Implemented in `apps/api/internal/job` (pure logic, no persistence yet). Status values are lowercase in code and JSON.
+Implemented in `apps/api/internal/job/job.go` as pure logic; the store saves it. Status values are lowercase in code and JSON.
 
 ```text
 queued → processing → submitted → printing → completed
@@ -82,7 +112,7 @@ queued, submitted, printing ──cancel──→ cancelled
 
 Implemented in `apps/api/internal/printer/options.go`: copies, color mode, paper size, orientation, duplex and page ranges (e.g. `1-3, 5`), validated against the printer's capabilities. Validation reports every invalid field with a stable reason code: `unsupported`, `out_of_range`, `invalid_format`, `capabilities_unknown`.
 
-## API (initial)
+## API
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -93,7 +123,6 @@ Implemented in `apps/api/internal/printer/options.go`: copies, color mode, paper
 | GET | `/api/v1/jobs` | List jobs, newest first: `?status=queued,printing` (comma-separated) and `?limit=` (default 50, max 200) — **Implemented** |
 | GET | `/api/v1/jobs/{id}` | Job details, status and history — **Implemented** |
 | POST | `/api/v1/jobs/{id}/cancel` | Cancel a job → `200`, `404`, or `409 job_not_cancellable` — **Implemented** |
-
 | POST | `/api/v1/auth/login` | JSON `{username, password}` → sets the session cookie — **Implemented** |
 | POST | `/api/v1/auth/logout` | Ends the session and deletes the cookie — **Implemented** |
 | GET | `/api/v1/auth/me` | The signed-in user — **Implemented** |
@@ -147,7 +176,7 @@ Example printer:
 | Web origin | `http://localhost:3000` | `https://printhub.homelab` |
 | API origin | `http://localhost:8080` | `https://api.printhub.homelab` |
 | Orchestration | `moon run` with hot reload | Two Docker images, two Coolify services |
-| Printing | Mock provider | CUPS provider → Raspberry Pi |
+| Printing | Mock provider, or CUPS with virtual queues | CUPS provider → Raspberry Pi |
 | Access | This machine | Tailscale + application authentication |
 
 Production infrastructure (Docker images, CI, Coolify, Traefik, TLS, DNS) is implemented only after explicit approval.

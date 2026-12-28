@@ -6,7 +6,7 @@ PrintHub is also a learning project (Go, Next.js, Moonrepo, CUPS/IPP, DevOps), s
 
 ## Status
 
-Early development. Nothing is implemented yet; printing will be **simulated** until real hardware is validated. See [docs/roadmap.md](docs/roadmap.md).
+It works on your computer, with **simulated** printers or a CUPS server. It has not printed on real hardware yet, and there is no production deploy. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Stack
 
@@ -17,39 +17,28 @@ Early development. Nothing is implemented yet; printing will be **simulated** un
 | Web (`apps/web`) | Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui (Base UI), Lucide |
 | Printing | CUPS / IPP, via a Raspberry Pi Zero WH print bridge (planned) |
 
-## Development setup
+## Run
 
-Tool versions are pinned in [`.prototools`](.prototools) and installed by [proto](https://moonrepo.dev/proto); tasks are orchestrated by [moon](https://moonrepo.dev/moon).
+Once per machine, install [proto](https://moonrepo.dev/proto), which installs the tool versions pinned in [`.prototools`](.prototools), and create your account (there is no sign-up screen):
 
 ```bash
-# 1. Install proto (once per machine)
 curl -fsSL https://moonrepo.dev/install/proto.sh | bash
-
-# 2. Install the pinned versions of proto, moon, Go, Node.js and pnpm
-proto install
-
-# 3. Prepare moon's toolchains
+proto install                  # moon, Go, Node.js and pnpm
 moon setup
+(cd apps/api && go run ./cmd/printhub-api user add <username>)   # asks for the password twice
 ```
 
-How the pieces fit together: [docs/learning/infra/proto-and-moon.md](docs/learning/infra/proto-and-moon.md).
-
-## Running locally
-
-Create your account once (users are created on the server; there is no sign-up screen):
+Then, every time:
 
 ```bash
-cd apps/api && go run ./cmd/printhub-api user add <username>   # asks for the password twice
+moon run api:dev web:dev       # http://localhost:3000, with the API on http://localhost:8080
 ```
 
-Then:
+Both reload when a file changes; `Ctrl+C` stops them. How the tools fit together: [proto-and-moon.md](docs/learning/infra/proto-and-moon.md).
 
-```bash
-moon run api:dev web:dev   # API on http://localhost:8080, web on http://localhost:3000 (both hot reload)
-curl localhost:8080/healthz
+### Settings
 
-moon run :test :vet :typecheck :lint :format :build   # every check of every project
-```
+All are optional environment variables.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -68,6 +57,8 @@ moon run :test :vet :typecheck :lint :format :build   # every check of every pro
 
 ### Printing through a real CUPS server (no printer needed)
 
+It needs Docker.
+
 ```bash
 moon run api:cups-up            # development CUPS with virtual queues on http://localhost:6631
 moon run api:test-integration   # IPP integration tests against it
@@ -78,10 +69,30 @@ moon run api:cups-down
 
 The virtual queues print to `/dev/null`. See [docs/learning/infra/ipp-and-cups.md](docs/learning/infra/ipp-and-cups.md).
 
+## Test
+
+```bash
+moon run :test :vet :typecheck :lint :format :build
+```
+
+It runs every check of both apps. For one app, use its name: `moon run api:test`.
+
+## Update
+
+Back up first ([runbook](docs/runbook.md#back-up)), then:
+
+```bash
+git pull
+proto install                  # only downloads what changed
+moon run api:dev web:dev       # installs new packages and updates the database
+```
+
 ## Documentation
 
-- [Architecture](docs/architecture.md)
+- [Architecture](docs/architecture.md): the parts, and which file to open for each change
+- [Runbook](docs/runbook.md): backup, restore, logs and what to do when it breaks
+- [Architecture Decision Records](docs/adr/): why it is like this
 - [Roadmap](docs/roadmap.md)
 - [Hardware](docs/hardware.md) and the [Raspberry Pi print bridge runbook](docs/runbooks/raspberry-pi-print-bridge.md)
-- [Architecture Decision Records](docs/adr/)
+- [Learning notes](docs/learning/): the Go, HTTP, Next.js and infrastructure concepts used here
 - [Agent instructions](AGENTS.md)
