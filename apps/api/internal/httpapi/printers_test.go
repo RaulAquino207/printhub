@@ -3,44 +3,11 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
 )
-
-type fakeDirectory struct {
-	printers []printer.Printer
-	err      error
-}
-
-func (f fakeDirectory) List(context.Context) ([]printer.Printer, error) {
-	return f.printers, f.err
-}
-
-func (f fakeDirectory) Get(_ context.Context, id printer.ID) (printer.Printer, error) {
-	if f.err != nil {
-		return printer.Printer{}, f.err
-	}
-	for _, p := range f.printers {
-		if p.ID == id {
-			return p, nil
-		}
-	}
-	return printer.Printer{}, printer.ErrNotFound
-}
-
-func newTestRouter(dir PrinterDirectory) http.Handler {
-	return signedIn(NewRouter(Dependencies{
-		Logger:      slog.New(slog.DiscardHandler),
-		CORSOrigins: []string{testOrigin},
-		Printers:    dir,
-		Auth:        fakeAuth{},
-	}))
-}
 
 func serve(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -49,22 +16,8 @@ func serve(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder
 	return rec
 }
 
-var testPrinters = []printer.Printer{
-	{
-		Config: printer.Config{ID: "mono", Name: "Mono", Model: "M", Simulated: true},
-		Status: printer.StatusOnline,
-		Capabilities: printer.Capabilities{
-			ColorModes: []printer.ColorMode{printer.ColorModeMonochrome},
-			PaperSizes: []printer.PaperSize{"A4"},
-			MaxCopies:  10,
-		},
-	},
-	// Unknown status: no capabilities reported.
-	{Config: printer.Config{ID: "lost", Name: "Lost"}, Status: printer.StatusUnknown},
-}
-
 func TestListPrinters(t *testing.T) {
-	rec := serve(t, newTestRouter(fakeDirectory{printers: testPrinters}), "/api/v1/printers")
+	rec := serve(t, newTestEnv(t).signedIn, "/api/v1/printers")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -74,17 +27,17 @@ func TestListPrinters(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(body.Printers) != 2 {
-		t.Fatalf("got %d printers, want 2", len(body.Printers))
+	if len(body.Printers) != 3 {
+		t.Fatalf("got %d printers, want 3", len(body.Printers))
 	}
 	mono := body.Printers[0]
-	if mono.ID != "mono" || !mono.Simulated || mono.Status != "online" || mono.Capabilities.MaxCopies != 10 {
+	if mono.ID != "mono" || !mono.Simulated || mono.Status != "online" || mono.Capabilities.MaxCopies != 5 {
 		t.Errorf("mono = %+v", mono)
 	}
 }
 
 func TestListPrintersEncodesEmptyListsAsArrays(t *testing.T) {
-	rec := serve(t, newTestRouter(fakeDirectory{printers: testPrinters}), "/api/v1/printers")
+	rec := serve(t, newTestEnv(t).signedIn, "/api/v1/printers")
 
 	// Decode generically to see the raw JSON types.
 	var body struct {
@@ -93,6 +46,7 @@ func TestListPrintersEncodesEmptyListsAsArrays(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
+	// The second printer does not answer, so it reports no capabilities.
 	caps := body.Printers[1]["capabilities"].(map[string]any)
 	for _, field := range []string{"colorModes", "paperSizes", "orientations"} {
 		if _, ok := caps[field].([]any); !ok {
@@ -102,7 +56,14 @@ func TestListPrintersEncodesEmptyListsAsArrays(t *testing.T) {
 }
 
 func TestListPrintersError(t *testing.T) {
-	rec := serve(t, newTestRouter(fakeDirectory{err: errors.New("boom")}), "/api/v1/printers")
+	// The handler is called directly: with the request cancelled, the session
+	// check in front of it would answer first.
+	s := &server{logger: slog.New(slog.DiscardHandler), printers: newTestEnv(t).printers}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rec := httptest.NewRecorder()
+
+	s.listPrinters(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/printers", nil))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rec.Code)
@@ -111,7 +72,7 @@ func TestListPrintersError(t *testing.T) {
 }
 
 func TestGetPrinter(t *testing.T) {
-	router := newTestRouter(fakeDirectory{printers: testPrinters})
+	router := newTestEnv(t).signedIn
 
 	rec := serve(t, router, "/api/v1/printers/mono")
 	if rec.Code != http.StatusOK {

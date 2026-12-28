@@ -2,147 +2,21 @@ package httpapi
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/RaulAquino207/printhub/apps/api/internal/document"
 	"github.com/RaulAquino207/printhub/apps/api/internal/job"
 	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
-	"github.com/RaulAquino207/printhub/apps/api/internal/printing/mock"
 )
-
-// fakeJobStore keeps jobs in memory.
-type fakeJobStore struct {
-	mu        sync.Mutex
-	jobs      map[job.ID]*job.Job
-	saveErr   error
-	lastLimit int
-}
-
-func (f *fakeJobStore) SaveJob(_ context.Context, j *job.Job) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.saveErr != nil {
-		return f.saveErr
-	}
-	f.jobs[j.ID] = j
-	return nil
-}
-
-// ListJobs returns the stored jobs with a matching status, ignoring order.
-func (f *fakeJobStore) ListJobs(_ context.Context, statuses []job.Status, limit int) ([]*job.Job, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.lastLimit = limit
-	var out []*job.Job
-	for _, j := range f.jobs {
-		if len(statuses) == 0 || slices.Contains(statuses, j.Status) {
-			out = append(out, j)
-		}
-	}
-	return out, nil
-}
-
-func (f *fakeJobStore) GetJob(_ context.Context, id job.ID) (*job.Job, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	j, ok := f.jobs[id]
-	if !ok {
-		return nil, job.ErrNotFound
-	}
-	return j, nil
-}
-
-// fakeWorker records notifications and cancels by delegating to a function.
-type fakeWorker struct {
-	notified int
-	cancel   func(job.ID) (*job.Job, error)
-}
-
-func (f *fakeWorker) Notify() { f.notified++ }
-
-func (f *fakeWorker) Cancel(_ context.Context, id job.ID) (*job.Job, error) {
-	return f.cancel(id)
-}
-
-const testMaxBytes = 1024
-
-// uploadPrinters returns "mono", online, and "off", offline.
-func uploadPrinters() *printer.Registry {
-	return printer.NewRegistry(
-		[]printer.Config{
-			{ID: "mono", Name: "Mono", Model: "M", Destination: "q-mono", Simulated: true},
-			{ID: "off", Name: "Off", Destination: "q-off"},
-		},
-		mock.New(
-			mock.Printer{
-				Destination: "q-mono",
-				Status:      printer.StatusOnline,
-				Capabilities: printer.Capabilities{
-					ColorModes:   []printer.ColorMode{printer.ColorModeMonochrome},
-					PaperSizes:   []printer.PaperSize{"A4"},
-					Orientations: []printer.Orientation{printer.OrientationPortrait},
-					PageRanges:   true,
-					MaxCopies:    5,
-				},
-			},
-			mock.Printer{Destination: "q-off", Status: printer.StatusOffline},
-		),
-	)
-}
-
-type uploadEnv struct {
-	router  http.Handler
-	jobs    *fakeJobStore
-	worker  *fakeWorker
-	docsDir string
-}
-
-func newUploadEnv(t *testing.T) *uploadEnv {
-	t.Helper()
-	docsDir := filepath.Join(t.TempDir(), "documents")
-	docs, err := document.NewStorage(docsDir, testMaxBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	jobs := &fakeJobStore{jobs: map[job.ID]*job.Job{}}
-	worker := &fakeWorker{}
-	router := signedIn(NewRouter(Dependencies{
-		Logger:      slog.New(slog.DiscardHandler),
-		CORSOrigins: []string{testOrigin},
-		Store:       jobs,
-		Jobs:        job.NewService(jobs, uploadPrinters(), worker.Notify),
-		Documents:   docs,
-		Worker:      worker,
-		Auth:        fakeAuth{},
-	}))
-	return &uploadEnv{router: router, jobs: jobs, worker: worker, docsDir: docsDir}
-}
-
-func (e *uploadEnv) storedFiles(t *testing.T) []string {
-	t.Helper()
-	entries, err := os.ReadDir(e.docsDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, entry := range entries {
-		names = append(names, entry.Name())
-	}
-	return names
-}
 
 // form describes a multipart body; nil fields are omitted.
 type form struct {
@@ -162,7 +36,8 @@ func validForm() form {
 	return form{printerID: ptr("mono"), options: ptr(validOptions), file: validPDF, filename: "Relatório final.pdf"}
 }
 
-func (e *uploadEnv) post(t *testing.T, f form) *httptest.ResponseRecorder {
+// request builds the upload request for f.
+func (f form) request(t *testing.T) *http.Request {
 	t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
@@ -183,8 +58,13 @@ func (e *uploadEnv) post(t *testing.T, f form) *httptest.ResponseRecorder {
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/jobs", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return req
+}
+
+func (e *testEnv) post(t *testing.T, f form) *httptest.ResponseRecorder {
+	t.Helper()
 	rec := httptest.NewRecorder()
-	e.router.ServeHTTP(rec, req)
+	e.signedIn.ServeHTTP(rec, f.request(t))
 	return rec
 }
 
@@ -198,7 +78,7 @@ func decodeError(t *testing.T, rec *httptest.ResponseRecorder) errorBody {
 }
 
 func TestCreateJob(t *testing.T) {
-	env := newUploadEnv(t)
+	env := newTestEnv(t)
 
 	rec := env.post(t, validForm())
 
@@ -226,26 +106,26 @@ func TestCreateJob(t *testing.T) {
 	if files := env.storedFiles(t); !slices.Equal(files, []string{resp.ID + ".pdf"}) {
 		t.Errorf("stored files = %v, want [%s.pdf]", files, resp.ID)
 	}
-	if _, err := env.jobs.GetJob(context.Background(), job.ID(resp.ID)); err != nil {
-		t.Errorf("job not saved: %v", err)
+	if jobs := env.savedJobs(t); len(jobs) != 1 || string(jobs[0].ID) != resp.ID {
+		t.Errorf("saved jobs = %v, want only %s", jobs, resp.ID)
 	}
-	if resp.CreatedBy != "raul" {
+	if resp.CreatedBy != testUsername {
 		t.Errorf("createdBy = %q, want the signed-in user", resp.CreatedBy)
 	}
-	if env.worker.notified != 1 {
-		t.Errorf("worker notified %d times, want 1", env.worker.notified)
+	if env.notified != 1 {
+		t.Errorf("worker notified %d times, want 1", env.notified)
 	}
 
 	// And it can be read back.
 	get := httptest.NewRecorder()
-	env.router.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/v1/jobs/"+resp.ID, nil))
+	env.signedIn.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/v1/jobs/"+resp.ID, nil))
 	if get.Code != http.StatusOK {
 		t.Errorf("GET status = %d, want 200", get.Code)
 	}
 }
 
 func TestCreateJobFileFirst(t *testing.T) {
-	env := newUploadEnv(t)
+	env := newTestEnv(t)
 
 	// Parts in a different order: file before the other fields.
 	var body bytes.Buffer
@@ -258,7 +138,7 @@ func TestCreateJobFileFirst(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/jobs", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	rec := httptest.NewRecorder()
-	env.router.ServeHTTP(rec, req)
+	env.signedIn.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201; body: %s", rec.Code, rec.Body)
@@ -314,7 +194,7 @@ func TestCreateJobValidation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			env := newUploadEnv(t)
+			env := newTestEnv(t)
 			f := validForm()
 			tt.modify(&f)
 
@@ -330,7 +210,7 @@ func TestCreateJobValidation(t *testing.T) {
 			if files := env.storedFiles(t); len(files) != 0 {
 				t.Errorf("files left behind: %v", files)
 			}
-			if len(env.jobs.jobs) != 0 {
+			if len(env.savedJobs(t)) != 0 {
 				t.Errorf("a job was saved")
 			}
 		})
@@ -338,7 +218,7 @@ func TestCreateJobValidation(t *testing.T) {
 }
 
 func TestCreateJobTooLarge(t *testing.T) {
-	env := newUploadEnv(t)
+	env := newTestEnv(t)
 	f := validForm()
 	f.file = append([]byte("%PDF-"), bytes.Repeat([]byte("x"), testMaxBytes)...)
 
@@ -356,10 +236,14 @@ func TestCreateJobTooLarge(t *testing.T) {
 }
 
 func TestCreateJobSaveFailureRemovesFile(t *testing.T) {
-	env := newUploadEnv(t)
-	env.jobs.saveErr = errors.New("disk full")
+	env := newTestEnv(t)
+	// The handler is called directly: with the database closed, the session
+	// check in front of it would answer first.
+	s := &server{logger: slog.New(slog.DiscardHandler), documents: env.docs, jobs: env.jobs}
+	env.store.Close()
+	rec := httptest.NewRecorder()
 
-	rec := env.post(t, validForm())
+	s.createJob(rec, validForm().request(t))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rec.Code)
@@ -370,12 +254,12 @@ func TestCreateJobSaveFailureRemovesFile(t *testing.T) {
 }
 
 func TestCreateJobRejectsNonMultipart(t *testing.T) {
-	env := newUploadEnv(t)
+	env := newTestEnv(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/jobs", strings.NewReader(`{"printerId":"mono"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 
-	env.router.ServeHTTP(rec, req)
+	env.signedIn.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400", rec.Code)
@@ -383,10 +267,10 @@ func TestCreateJobRejectsNonMultipart(t *testing.T) {
 }
 
 func TestGetJobNotFound(t *testing.T) {
-	env := newUploadEnv(t)
+	env := newTestEnv(t)
 	rec := httptest.NewRecorder()
 
-	env.router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/jobs/missing", nil))
+	env.signedIn.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/jobs/missing", nil))
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rec.Code)
@@ -399,7 +283,7 @@ func TestGetJobNotFound(t *testing.T) {
 func TestCleanFilename(t *testing.T) {
 	tests := map[string]string{
 		"relatório.pdf":          "relatório.pdf",
-		`C:\Users\raul\doc.pdf`:  "doc.pdf",
+		`C:\Users\maria\doc.pdf`: "doc.pdf",
 		"../../etc/passwd":       "passwd",
 		"  spaced.pdf  ":         "spaced.pdf",
 		"bad\x00name\n.pdf":      "badname.pdf",
@@ -415,49 +299,40 @@ func TestCleanFilename(t *testing.T) {
 }
 
 func TestCancelJob(t *testing.T) {
+	now := time.Now()
+	queued := job.New("queued", job.PrinterSnapshot{ID: "mono"}, job.Document{}, printer.Options{}, now)
+	submitted := job.New("submitted", job.PrinterSnapshot{ID: "mono"}, job.Document{}, printer.Options{}, now)
+	completed := job.New("completed", job.PrinterSnapshot{ID: "mono"}, job.Document{}, printer.Options{}, now)
+	if err := errors.Join(
+		submitted.StartProcessing(now), submitted.MarkSubmitted("mock-1", now),
+		completed.StartProcessing(now), completed.MarkSubmitted("mock-2", now), completed.Complete(now),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	env := newTestEnv(t)
+	env.provider.cancelErr = errors.New("cups unreachable")
+	for _, j := range []*job.Job{queued, submitted, completed} {
+		env.saveJob(t, j)
+	}
+
 	tests := []struct {
 		name     string
-		cancel   func(job.ID) (*job.Job, error)
+		id       string
 		wantCode int
 		wantErr  string
 	}{
-		{
-			name: "cancelled",
-			cancel: func(id job.ID) (*job.Job, error) {
-				j := job.New(id, job.PrinterSnapshot{ID: "mono"}, job.Document{}, printer.Options{}, time.Now())
-				return j, j.Cancel(time.Now())
-			},
-			wantCode: http.StatusOK,
-		},
-		{
-			name:     "not found",
-			cancel:   func(job.ID) (*job.Job, error) { return nil, job.ErrNotFound },
-			wantCode: http.StatusNotFound,
-			wantErr:  "job_not_found",
-		},
-		{
-			name: "too late",
-			cancel: func(job.ID) (*job.Job, error) {
-				return nil, &job.TransitionError{From: job.StatusCompleted, To: job.StatusCancelled}
-			},
-			wantCode: http.StatusConflict,
-			wantErr:  "job_not_cancellable",
-		},
-		{
-			name:     "provider error",
-			cancel:   func(job.ID) (*job.Job, error) { return nil, errors.New("cups unreachable") },
-			wantCode: http.StatusInternalServerError,
-			wantErr:  "internal_error",
-		},
+		{name: "cancelled", id: "queued", wantCode: http.StatusOK},
+		{name: "not found", id: "missing", wantCode: http.StatusNotFound, wantErr: "job_not_found"},
+		{name: "too late", id: "completed", wantCode: http.StatusConflict, wantErr: "job_not_cancellable"},
+		{name: "provider error", id: "submitted", wantCode: http.StatusInternalServerError, wantErr: "internal_error"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			env := newUploadEnv(t)
-			env.worker.cancel = tt.cancel
 			rec := httptest.NewRecorder()
 
-			env.router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/jobs/j1/cancel", nil))
+			env.signedIn.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/jobs/"+tt.id+"/cancel", nil))
 
 			if rec.Code != tt.wantCode {
 				t.Fatalf("status = %d, want %d; body: %s", rec.Code, tt.wantCode, rec.Body)
@@ -477,46 +352,51 @@ func TestCancelJob(t *testing.T) {
 }
 
 func TestListJobs(t *testing.T) {
-	env := newUploadEnv(t)
-	queued := job.New("q", job.PrinterSnapshot{ID: "mono"}, job.Document{}, printer.Options{}, time.Now())
-	cancelled := job.New("c", job.PrinterSnapshot{ID: "mono"}, job.Document{}, printer.Options{}, time.Now())
-	cancelled.Cancel(time.Now())
-	env.jobs.jobs = map[job.ID]*job.Job{"q": queued, "c": cancelled}
+	env := newTestEnv(t)
 
 	get := func(query string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		env.router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/jobs"+query, nil))
+		env.signedIn.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/jobs"+query, nil))
 		return rec
 	}
-
-	rec := get("?status=queued,printing")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d; body: %s", rec.Code, rec.Body)
-	}
-	var body jobListResponse
-	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
-		t.Fatal(err)
-	}
-	if len(body.Jobs) != 1 || body.Jobs[0].ID != "q" {
-		t.Errorf("jobs = %+v, want only q", body.Jobs)
-	}
-	if env.jobs.lastLimit != defaultListLimit {
-		t.Errorf("limit = %d, want the default %d", env.jobs.lastLimit, defaultListLimit)
+	list := func(query string) []jobResponse {
+		t.Helper()
+		rec := get(query)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d; body: %s", query, rec.Code, rec.Body)
+		}
+		var body jobListResponse
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Jobs
 	}
 
-	if get("?limit=5").Code != http.StatusOK || env.jobs.lastLimit != 5 {
-		t.Errorf("limit=5 not passed through (got %d)", env.jobs.lastLimit)
+	// An empty result is an empty array, not null.
+	if got := strings.TrimSpace(get("").Body.String()); got != `{"jobs":[]}` {
+		t.Errorf("empty list body = %s", got)
+	}
+
+	env.saveJob(t, job.New("q", job.PrinterSnapshot{ID: "mono"}, job.Document{}, printer.Options{}, time.Now()))
+	for i := range defaultListLimit {
+		cancelled := job.New(job.ID(fmt.Sprintf("c%d", i)), job.PrinterSnapshot{ID: "mono"}, job.Document{}, printer.Options{}, time.Now())
+		cancelled.Cancel(time.Now())
+		env.saveJob(t, cancelled)
+	}
+
+	if jobs := list("?status=queued,printing"); len(jobs) != 1 || jobs[0].ID != "q" {
+		t.Errorf("jobs = %+v, want only q", jobs)
+	}
+	if got := len(list("")); got != defaultListLimit {
+		t.Errorf("got %d of %d jobs, want the default limit %d", got, defaultListLimit+1, defaultListLimit)
+	}
+	if got := len(list("?limit=5")); got != 5 {
+		t.Errorf("limit=5 returned %d jobs", got)
 	}
 
 	for _, bad := range []string{"?status=nope", "?limit=0", "?limit=1000", "?limit=x"} {
 		if rec := get(bad); rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: status = %d, want 422", bad, rec.Code)
 		}
-	}
-
-	// An empty result is an empty array, not null.
-	env.jobs.jobs = map[job.ID]*job.Job{}
-	if got := strings.TrimSpace(get("").Body.String()); got != `{"jobs":[]}` {
-		t.Errorf("empty list body = %s", got)
 	}
 }

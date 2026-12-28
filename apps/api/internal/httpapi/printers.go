@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"net/http"
 
@@ -9,13 +8,6 @@ import (
 
 	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
 )
-
-// PrinterDirectory is what the HTTP layer needs to read printers.
-// *printer.Registry satisfies it.
-type PrinterDirectory interface {
-	List(ctx context.Context) ([]printer.Printer, error)
-	Get(ctx context.Context, id printer.ID) (printer.Printer, error)
-}
 
 // printerResponse is the API contract for a printer. It is separate from
 // printer.Printer so the domain can change without silently changing the JSON.
