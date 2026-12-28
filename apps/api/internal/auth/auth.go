@@ -9,7 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"regexp"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -21,8 +21,6 @@ var (
 	ErrInvalidCredentials = errors.New("invalid username or password")
 	// ErrUnauthenticated means the session token is missing, unknown or expired.
 	ErrUnauthenticated = errors.New("not authenticated")
-	// ErrUserExists is returned when registering a taken username.
-	ErrUserExists = errors.New("username already taken")
 	// ErrNotFound is returned by stores when a user or session does not exist.
 	ErrNotFound = errors.New("not found")
 )
@@ -35,7 +33,10 @@ type User struct {
 
 // Store persists users and sessions. *store.Store satisfies it.
 type Store interface {
-	CreateUser(ctx context.Context, username, passwordHash string, now time.Time) (User, error)
+	HasUsers(ctx context.Context) (bool, error)
+	// CreateFirstAccount saves the only account and its first session, or
+	// neither. It returns ErrSetupClosed when an account already exists.
+	CreateFirstAccount(ctx context.Context, username, passwordHash, tokenHash string, now, expires time.Time) (User, error)
 	// UserByName returns ErrNotFound when no user has that name.
 	UserByName(ctx context.Context, username string) (User, string, error)
 	CreateSession(ctx context.Context, tokenHash string, userID int64, now, expires time.Time) error
@@ -46,46 +47,27 @@ type Store interface {
 	DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error)
 }
 
-const (
-	// SessionTTL is how long a session lasts after login.
-	SessionTTL = 30 * 24 * time.Hour
-	// minPasswordBytes and maxPasswordBytes bound passwords; bcrypt ignores
-	// anything after 72 bytes, so longer passwords are refused instead.
-	minPasswordBytes = 8
-	maxPasswordBytes = 72
-)
-
-var validUsername = regexp.MustCompile(`^[a-z0-9._-]{3,32}$`)
+// SessionTTL is how long a session lasts after login.
+const SessionTTL = 30 * 24 * time.Hour
 
 // dummyHash is compared against when a user does not exist, so a login takes
 // the same time whether or not the username is valid.
 var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("printhub-timing-equalizer"), bcrypt.DefaultCost)
 
-// Service implements registration, login and session checks.
+// Service implements first access, login and session checks.
 type Service struct {
 	store Store
 	now   func() time.Time
+
+	setupMu sync.Mutex
+	// setupCode opens first access. It is empty when first access is closed
+	// and lives only in memory, so a restart replaces it.
+	setupCode string
 }
 
 // NewService returns a Service backed by store.
 func NewService(store Store) *Service {
 	return &Service{store: store, now: time.Now}
-}
-
-// Register creates a user. Usernames are 3–32 characters of a-z, 0-9, ".",
-// "_" or "-"; passwords are 8–72 bytes.
-func (s *Service) Register(ctx context.Context, username, password string) (User, error) {
-	if !validUsername.MatchString(username) {
-		return User{}, fmt.Errorf("username must be 3-32 characters of a-z, 0-9, '.', '_' or '-'")
-	}
-	if len(password) < minPasswordBytes || len(password) > maxPasswordBytes {
-		return User{}, fmt.Errorf("password must be %d-%d bytes long", minPasswordBytes, maxPasswordBytes)
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return User{}, fmt.Errorf("hash password: %w", err)
-	}
-	return s.store.CreateUser(ctx, username, string(hash), s.now())
 }
 
 // Login checks the credentials and starts a session. It returns the session
@@ -103,7 +85,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 		return "", User{}, ErrInvalidCredentials
 	}
 
-	token := rand.Text() // 26 base32 characters, about 130 random bits
+	token := newToken()
 	now := s.now()
 	if err := s.store.CreateSession(ctx, hashToken(token), user.ID, now, now.Add(SessionTTL)); err != nil {
 		return "", User{}, fmt.Errorf("create session: %w", err)
@@ -135,6 +117,9 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 func (s *Service) DeleteExpiredSessions(ctx context.Context) (int64, error) {
 	return s.store.DeleteExpiredSessions(ctx, s.now())
 }
+
+// newToken returns a session token: 26 base32 characters, about 130 random bits.
+func newToken() string { return rand.Text() }
 
 // hashToken is what the database stores instead of the token itself: a
 // leaked database does not contain usable session tokens. A fast hash is

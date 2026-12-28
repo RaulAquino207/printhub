@@ -13,7 +13,7 @@ import (
 
 const (
 	sessionCookie  = "printhub_session"
-	maxLoginBytes  = 4 << 10
+	maxAuthBytes   = 4 << 10
 	csrfHeaderName = "X-Requested-With"
 )
 
@@ -90,14 +90,15 @@ type sessionResponse struct {
 
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxLoginBytes)).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAuthBytes)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "expected a JSON body with username and password")
 		return
 	}
 
 	token, user, err := s.auth.Login(r.Context(), req.Username, req.Password)
 	if errors.Is(err, auth.ErrInvalidCredentials) {
-		s.logger.Warn("failed login", "username", req.Username)
+		// Never log what was typed: it may be the password in the wrong field.
+		s.logger.Warn("failed login")
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		return
 	}
@@ -107,9 +108,14 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, s.sessionCookie(token, int(auth.SessionTTL/time.Second)))
 	s.logger.Info("login", "username", user.Username)
-	writeJSON(w, http.StatusOK, sessionResponse{User: userResponse{Username: user.Username}})
+	s.writeNewSession(w, http.StatusOK, token, user)
+}
+
+// writeNewSession hands the session token to the browser and answers who signed in.
+func (s *server) writeNewSession(w http.ResponseWriter, status int, token string, user auth.User) {
+	http.SetCookie(w, s.sessionCookie(token, int(auth.SessionTTL/time.Second)))
+	writeJSON(w, status, sessionResponse{User: userResponse{Username: user.Username}})
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {

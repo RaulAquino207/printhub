@@ -1,10 +1,18 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/RaulAquino207/printhub/apps/api/internal/auth"
+	"github.com/RaulAquino207/printhub/apps/api/internal/store"
 )
 
 func TestLoadConfigCORSOrigins(t *testing.T) {
@@ -57,58 +65,96 @@ func TestLoadConfigMaxUpload(t *testing.T) {
 	}
 }
 
-func TestUserAddCommand(t *testing.T) {
+// openData opens the database the commands use.
+func openData(t *testing.T) *store.Store {
+	t.Helper()
+	db, err := store.Open(context.Background(), filepath.Join(os.Getenv("PRINTHUB_DATA_DIR"), "printhub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func addAccount(t *testing.T, username string) {
+	t.Helper()
+	db := openData(t)
+	defer db.Close()
+	now := time.Now()
+	if _, err := db.CreateFirstAccount(context.Background(), username, "hash", "token", now, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnknownCommandShowsTheUsage(t *testing.T) {
+	for _, args := range [][]string{{"nope"}, {"backup"}, {"reset-account", "maria"}} {
+		if err := runCommand(args, io.Discard); err == nil || !strings.Contains(err.Error(), "usage") {
+			t.Errorf("%v: err = %v, want the usage text", args, err)
+		}
+	}
+}
+
+func TestResetAccountCommand(t *testing.T) {
 	t.Setenv("PRINTHUB_DATA_DIR", t.TempDir())
-	var out strings.Builder
+	addAccount(t, "maria")
+	running := openData(t) // the API may be running
 
-	if err := runCommand([]string{"user", "add", "raul"}, strings.NewReader("correct horse\n"), &out); err != nil {
-		t.Fatalf("user add: %v", err)
+	for _, want := range []string{"deleted 1 account(s) and 1 session(s)", "deleted 0 account(s) and 0 session(s)"} {
+		var out strings.Builder
+		if err := runCommand([]string{"reset-account"}, &out); err != nil {
+			t.Fatalf("reset-account: %v", err)
+		}
+		if !strings.Contains(out.String(), want) || !strings.Contains(out.String(), "restart the API") {
+			t.Errorf("output = %q, want %q and the restart notice", out.String(), want)
+		}
 	}
-	if !strings.Contains(out.String(), `user "raul" created`) {
-		t.Errorf("output = %q", out.String())
+	if has, err := running.HasUsers(context.Background()); err != nil || has {
+		t.Errorf("HasUsers = %v, %v; want no account", has, err)
 	}
+}
 
-	if err := runCommand([]string{"user", "add", "raul"}, strings.NewReader("another one\n"), &out); err == nil {
-		t.Error("adding the same user twice succeeded")
+func TestResetAccountDoesNotInventADatabase(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mistyped")
+	t.Setenv("PRINTHUB_DATA_DIR", dir)
+
+	if err := runCommand([]string{"reset-account"}, io.Discard); err == nil {
+		t.Error("reset-account succeeded without a database")
 	}
-	if err := runCommand([]string{"user", "add", "ana"}, strings.NewReader("short\n"), &out); err == nil {
-		t.Error("a too-short password was accepted")
-	}
-	if err := runCommand([]string{"nope"}, strings.NewReader(""), &out); err == nil || !strings.Contains(err.Error(), "usage") {
-		t.Errorf("unknown command err = %v, want the usage text", err)
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("reset-account created %s", dir)
 	}
 }
 
 func TestBackupAndRestoreCommands(t *testing.T) {
 	t.Setenv("PRINTHUB_DATA_DIR", filepath.Join(t.TempDir(), "with space"))
+	if err := os.Mkdir(os.Getenv("PRINTHUB_DATA_DIR"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	file := filepath.Join(t.TempDir(), "my backup.db")
 	var out strings.Builder
-	run := func(args ...string) error {
-		return runCommand(args, strings.NewReader("correct horse\n"), &out)
+	run := func(args ...string) {
+		t.Helper()
+		if err := runCommand(args, &out); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
 	}
 
-	if err := run("user", "add", "maria"); err != nil {
-		t.Fatal(err)
-	}
-	if err := run("backup", file); err != nil {
-		t.Fatalf("backup: %v", err)
-	}
-	if err := run("user", "add", "ana"); err != nil {
-		t.Fatal(err)
-	}
-	if err := run("restore", file); err != nil {
-		t.Fatalf("restore: %v", err)
-	}
+	addAccount(t, "maria")
+	run("backup", file)
+	run("reset-account")
+	addAccount(t, "ana")
+	run("restore", file)
 	if !strings.Contains(out.String(), "your previous data is in ") {
 		t.Errorf("output = %q", out.String())
 	}
 
 	// The backup has maria and not ana.
-	if err := run("user", "add", "maria"); err == nil {
-		t.Error("the restore lost a user")
+	db := openData(t)
+	if _, _, err := db.UserByName(context.Background(), "maria"); err != nil {
+		t.Errorf("the restore lost the account: %v", err)
 	}
-	if err := run("user", "add", "ana"); err != nil {
-		t.Errorf("the restore kept newer data: %v", err)
+	if _, _, err := db.UserByName(context.Background(), "ana"); !errors.Is(err, auth.ErrNotFound) {
+		t.Errorf("ana: err = %v, want ErrNotFound: the restore kept newer data", err)
 	}
 }
 

@@ -162,7 +162,7 @@ func TestRestoreKeepsUsersAndThePreviousDatabase(t *testing.T) {
 	ctx := context.Background()
 	path := activeDB(t)
 	s := openTestStore(t, path)
-	if _, err := s.CreateUser(ctx, "maria", "hash", t0); err != nil {
+	if _, err := s.CreateFirstAccount(ctx, "maria", "hash", "token", t0, at(1)); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), "backup.db")
@@ -269,7 +269,7 @@ func TestRestoreUpdatesAnOlderSchema(t *testing.T) {
 	}
 	s := openTestStore(t, path)
 	defer s.Close()
-	if _, err := s.CreateUser(ctx, "maria", "hash", t0); err != nil {
+	if _, err := s.CreateFirstAccount(ctx, "maria", "hash", "token", t0, at(1)); err != nil {
 		t.Errorf("the newer tables are missing: %v", err)
 	}
 }

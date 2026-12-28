@@ -124,8 +124,8 @@ func newTestEnv(t *testing.T) *testEnv {
 	return env
 }
 
-// signInTestUser returns a session token. The user is saved with the cheapest
-// hash instead of through Register, which is slow on purpose.
+// signInTestUser returns a session token. The account is saved with the cheapest
+// hash instead of through first access, which is slow on purpose.
 func signInTestUser(t *testing.T, st *store.Store, sessions *auth.Service) string {
 	t.Helper()
 	ctx := context.Background()
@@ -133,7 +133,8 @@ func signInTestUser(t *testing.T, st *store.Store, sessions *auth.Service) strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateUser(ctx, testUsername, string(hash), time.Now()); err != nil {
+	now := time.Now()
+	if _, err := st.CreateFirstAccount(ctx, testUsername, string(hash), "unused", now, now); err != nil {
 		t.Fatal(err)
 	}
 	token, _, err := sessions.Login(ctx, testUsername, testPassword)

@@ -135,7 +135,7 @@ func envOr(key, fallback string) string {
 
 func main() {
 	if len(os.Args) > 1 {
-		if err := runCommand(os.Args[1:], os.Stdin, os.Stdout); err != nil {
+		if err := runCommand(os.Args[1:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -183,6 +183,13 @@ func run(logger *slog.Logger) error {
 		return err
 	} else if n > 0 {
 		logger.Info("removed expired sessions", "count", n)
+	}
+	setupCode, err := sessions.InitFirstAccess(ctx)
+	if err != nil {
+		return err
+	}
+	if setupCode != "" {
+		logger.Info("no account yet: create it in the web app with this code", "setup_code", setupCode)
 	}
 
 	documents, err := document.NewStorage(filepath.Join(cfg.dataDir, "documents"), cfg.maxUploadBytes)
