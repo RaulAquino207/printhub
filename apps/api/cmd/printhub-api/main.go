@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -150,13 +151,15 @@ func main() {
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 
-	if err := run(logger); err != nil {
+	if err := run(logger, os.Stdout); err != nil {
 		logger.Error("api stopped with error", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(logger *slog.Logger) error {
+// run is the API until it is told to stop. out gets what must be seen at any
+// log level.
+func run(logger *slog.Logger, out io.Writer) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
@@ -189,7 +192,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	if setupCode != "" {
-		logger.Info("no account yet: create it in the web app with this code", "setup_code", setupCode)
+		fmt.Fprintf(out, "no account yet: create it in the web app with setup_code=%s\n", setupCode)
 	}
 
 	documents, err := document.NewStorage(filepath.Join(cfg.dataDir, "documents"), cfg.maxUploadBytes)

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/RaulAquino207/printhub/apps/api/internal/auth"
 )
 
@@ -62,10 +64,16 @@ func TestUsernamesAreCaseInsensitive(t *testing.T) {
 	}
 }
 
+const legacyPassword = "correct horse"
+
 // addLegacyUser saves an account like the versions that allowed several did.
 func addLegacyUser(t *testing.T, s *Store, username string) {
 	t.Helper()
-	if _, err := s.db.Exec(`INSERT INTO users (username, password_hash, created_at) VALUES (?, 'hash', '')`, username); err != nil {
+	hash, err := bcrypt.GenerateFromPassword([]byte(legacyPassword), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, '')`, username, string(hash)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -78,6 +86,7 @@ func countRows(t *testing.T, s *Store, table string) (n int) {
 	return n
 }
 
+// A failure saves nothing and does not spend the setup code.
 func TestCreateFirstAccountIsAllOrNothing(t *testing.T) {
 	ctx := context.Background()
 	s := openTestStore(t, filepath.Join(t.TempDir(), "printhub.db"))
@@ -86,15 +95,32 @@ func TestCreateFirstAccountIsAllOrNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.CreateFirstAccount(ctx, "maria", "hash", "token", t0, at(1)); err == nil {
+	svc := auth.NewService(s)
+	code, err := svc.InitFirstAccess(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := svc.CreateFirstAccount(ctx, code, "maria", "correct horse"); err == nil {
 		t.Fatal("CreateFirstAccount succeeded without its session")
 	}
-	if has, err := s.HasUsers(ctx); err != nil || has {
-		t.Errorf("HasUsers = %v, %v; want the account rolled back", has, err)
+	if users, sessions := countRows(t, s, "users"), countRows(t, s, "sessions"); users != 0 || sessions != 0 {
+		t.Errorf("left %d users and %d sessions, want the account rolled back", users, sessions)
+	}
+
+	if _, err := s.db.Exec(`DROP TRIGGER fail`); err != nil {
+		t.Fatal(err)
+	}
+	token, user, err := svc.CreateFirstAccount(ctx, code, "maria", "correct horse")
+	if err != nil {
+		t.Fatalf("second try with the same code: %v", err)
+	}
+	if got, err := svc.Authenticate(ctx, token); err != nil || got != user {
+		t.Errorf("Authenticate = %+v, %v; want %+v", got, err, user)
 	}
 }
 
-func TestCreateFirstAccountOnlyWithoutUsers(t *testing.T) {
+func TestLegacyAccountsKeepWorking(t *testing.T) {
 	ctx := context.Background()
 	for existing := 1; existing <= 2; existing++ {
 		s := openTestStore(t, filepath.Join(t.TempDir(), "printhub.db"))
@@ -108,6 +134,15 @@ func TestCreateFirstAccountOnlyWithoutUsers(t *testing.T) {
 		}
 		if users, sessions := countRows(t, s, "users"), countRows(t, s, "sessions"); users != existing || sessions != 0 {
 			t.Errorf("%d users: got %d users and %d sessions", existing, users, sessions)
+		}
+		svc := auth.NewService(s)
+		if code, err := svc.InitFirstAccess(ctx); err != nil || code != "" {
+			t.Errorf("%d users: InitFirstAccess = %q, %v; want no code", existing, code, err)
+		}
+		for i := range existing {
+			if _, _, err := svc.Login(ctx, fmt.Sprintf("user%d", i), legacyPassword); err != nil {
+				t.Errorf("%d users: user%d cannot sign in: %v", existing, i, err)
+			}
 		}
 	}
 }

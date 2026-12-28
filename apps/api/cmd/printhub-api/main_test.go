@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -83,6 +86,32 @@ func addAccount(t *testing.T, username string) {
 	now := time.Now()
 	if _, err := db.CreateFirstAccount(context.Background(), username, "hash", "token", now, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The setup code is the only way in, so no log level may hide it.
+func TestStartupShowsTheSetupCodeOnlyWithoutAnAccount(t *testing.T) {
+	t.Setenv("PRINTHUB_DATA_DIR", t.TempDir())
+	t.Setenv("PRINTHUB_API_ADDR", "localhost:-1") // startup ends when it cannot listen
+	start := func(level slog.Level) string {
+		t.Helper()
+		var out bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: level}))
+		if err := run(logger, &out); err == nil || !strings.Contains(err.Error(), "listen") {
+			t.Fatalf("run = %v, want only the listen error", err)
+		}
+		return out.String()
+	}
+
+	line := regexp.MustCompile(`^no account yet: .* setup_code=[0-9a-f]{32}\n$`)
+	for _, level := range []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError} {
+		if out := start(level); !line.MatchString(out) {
+			t.Errorf("%v without an account: output = %q, want the setup code once", level, out)
+		}
+	}
+	addAccount(t, "maria")
+	if out := start(slog.LevelDebug); out != "" {
+		t.Errorf("with an account: output = %q, want nothing", out)
 	}
 }
 

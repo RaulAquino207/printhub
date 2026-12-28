@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -33,7 +32,7 @@ func (s *server) setupStatus(w http.ResponseWriter, r *http.Request) {
 // setup creates the first account and signs it in.
 func (s *server) setup(w http.ResponseWriter, r *http.Request) {
 	var req setupRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAuthBytes)).Decode(&req); err != nil {
+	if err := decodeAuthBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "expected a JSON body with code, username and password")
 		return
 	}
@@ -61,6 +60,6 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.logger.Info("first account created", "username", user.Username)
+	s.logger.Info("first account created")
 	s.writeNewSession(w, http.StatusCreated, token, user)
 }

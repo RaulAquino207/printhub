@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,9 +19,15 @@ import (
 
 const setupPath = "/api/v1/auth/setup"
 
-// newEmptyAPI is an API that just started without any account. It returns the
-// setup code and everything logged at any level.
-func newEmptyAPI(t *testing.T) (h http.Handler, code string, logs *bytes.Buffer) {
+// emptyAPI is an API that just started without any account.
+type emptyAPI struct {
+	router http.Handler
+	store  *store.Store
+	code   string
+	logs   *bytes.Buffer // at any level
+}
+
+func newEmptyAPI(t *testing.T) emptyAPI {
 	t.Helper()
 	ctx := context.Background()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "printhub.db"))
@@ -29,16 +36,17 @@ func newEmptyAPI(t *testing.T) (h http.Handler, code string, logs *bytes.Buffer)
 	}
 	t.Cleanup(func() { st.Close() })
 	sessions := auth.NewService(st)
-	if code, err = sessions.InitFirstAccess(ctx); err != nil {
+	code, err := sessions.InitFirstAccess(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	logs = &bytes.Buffer{}
-	h = NewRouter(Dependencies{
+	logs := &bytes.Buffer{}
+	h := NewRouter(Dependencies{
 		Logger:      slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		CORSOrigins: []string{testOrigin},
 		Auth:        sessions,
 	})
-	return h, code, logs
+	return emptyAPI{router: h, store: st, code: code, logs: logs}
 }
 
 func setupBody(code, username, password string) string {
@@ -54,7 +62,8 @@ func assertSetupOpen(t *testing.T, h http.Handler, want bool) {
 }
 
 func TestSetupCreatesTheAccountAndSignsIn(t *testing.T) {
-	h, code, _ := newEmptyAPI(t)
+	api := newEmptyAPI(t)
+	h, code := api.router, api.code
 	assertSetupOpen(t, h, true)
 
 	rec := do(h, http.MethodPost, setupPath, setupBody(code, testUsername, testPassword), withCSRF)
@@ -82,7 +91,8 @@ func TestSetupCreatesTheAccountAndSignsIn(t *testing.T) {
 }
 
 func TestSetupRefusals(t *testing.T) {
-	h, code, _ := newEmptyAPI(t)
+	api := newEmptyAPI(t)
+	h, code := api.router, api.code
 	valid := setupBody(code, testUsername, testPassword)
 
 	tests := []struct {
@@ -97,6 +107,8 @@ func TestSetupRefusals(t *testing.T) {
 		{"no origin", valid, []reqOpt{withHeader(csrfHeaderName, "x")}, 403, "csrf_rejected"},
 		{"malformed body", `{"code":`, []reqOpt{withCSRF}, 400, "invalid_request"},
 		{"body too large", setupBody(code, testUsername, strings.Repeat("x", maxAuthBytes)), []reqOpt{withCSRF}, 400, "invalid_request"},
+		{"trailing data", valid + strings.Repeat("x", 10), []reqOpt{withCSRF}, 400, "invalid_request"},
+		{"trailing data over the limit", valid + strings.Repeat(" ", maxAuthBytes), []reqOpt{withCSRF}, 400, "invalid_request"},
 		{"wrong code with invalid fields", setupBody("wrong", "", ""), []reqOpt{withCSRF}, 403, "invalid_setup_code"},
 		{"invalid fields", setupBody(code, "", "short"), []reqOpt{withCSRF}, 422, "validation_failed"},
 	}
@@ -132,29 +144,49 @@ func TestSetupIsClosedWithAnAccount(t *testing.T) {
 }
 
 func TestConcurrentSetupsCreateOneAccount(t *testing.T) {
-	h, code, _ := newEmptyAPI(t)
+	api := newEmptyAPI(t)
+	h, code := api.router, api.code
 	const requests = 20
-	statuses := make([]int, requests)
+	responses := make([]*httptest.ResponseRecorder, requests)
 	var wg sync.WaitGroup
 	for i := range requests {
 		wg.Go(func() {
 			body := setupBody(code, fmt.Sprintf("user%d", i), testPassword)
-			statuses[i] = do(h, http.MethodPost, setupPath, body, withCSRF).Code
+			responses[i] = do(h, http.MethodPost, setupPath, body, withCSRF)
 		})
 	}
 	wg.Wait()
 
 	count := map[int]int{}
-	for _, status := range statuses {
-		count[status]++
+	for i, rec := range responses {
+		count[rec.Code]++
+		cookies := rec.Result().Cookies()
+		if rec.Code != http.StatusCreated {
+			if len(cookies) != 0 {
+				t.Errorf("a cookie was set with status %d", rec.Code)
+			}
+			continue
+		}
+		if len(cookies) != 1 {
+			t.Fatalf("the winner got cookies %v, want one", cookies)
+		}
+		me := do(h, http.MethodGet, "/api/v1/auth/me", "", withCookie(cookies[0].Value))
+		if want := fmt.Sprintf(`"user%d"`, i); me.Code != http.StatusOK || !strings.Contains(me.Body.String(), want) {
+			t.Errorf("GET /auth/me as the winner = %d %s, want %s", me.Code, me.Body, want)
+		}
 	}
 	if count[http.StatusCreated] != 1 || count[http.StatusConflict] != requests-1 {
 		t.Errorf("statuses = %v, want one 201 and the rest 409", count)
 	}
+	// The reset reports what was in the database.
+	if users, sessions, err := api.store.ResetAccount(context.Background()); err != nil || users != 1 || sessions != 1 {
+		t.Errorf("saved %d users and %d sessions, %v; want one of each", users, sessions, err)
+	}
 }
 
 func TestAuthNeverLogsWhatWasTyped(t *testing.T) {
-	h, code, logs := newEmptyAPI(t)
+	api := newEmptyAPI(t)
+	h, code, logs := api.router, api.code, api.logs
 	const secret = "typed-secret"
 	post := func(path, body string, want int) {
 		t.Helper()
@@ -165,9 +197,9 @@ func TestAuthNeverLogsWhatWasTyped(t *testing.T) {
 
 	post(setupPath, setupBody(secret, secret, secret), 403)
 	post(setupPath, setupBody(code, secret+"!", secret), 422)
-	post(setupPath, setupBody(code, testUsername, secret), 201)
+	post(setupPath, setupBody(code, secret, secret), 201) // username equal to the password
 	post(setupPath, setupBody(code, secret, secret), 409)
-	post("/api/v1/auth/login", fmt.Sprintf(`{"username":"maria","password":%q}`, secret), 200)
+	post("/api/v1/auth/login", fmt.Sprintf(`{"username":%q,"password":%q}`, secret, secret), 200)
 	post("/api/v1/auth/login", fmt.Sprintf(`{"username":%q,"password":"maria"}`, secret), 401)
 
 	for _, private := range []string{secret, code, "$2a$"} {
@@ -175,7 +207,9 @@ func TestAuthNeverLogsWhatWasTyped(t *testing.T) {
 			t.Errorf("the log has %q:\n%s", private, logs)
 		}
 	}
-	if !strings.Contains(logs.String(), "failed login") {
-		t.Error("a failed login was not logged")
+	for _, event := range []string{"first account created", "msg=login", "failed login"} {
+		if !strings.Contains(logs.String(), event) {
+			t.Errorf("the log does not have %q", event)
+		}
 	}
 }

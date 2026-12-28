@@ -103,6 +103,21 @@ func TestResetNeedsARestart(t *testing.T) {
 	assertOpen(t, restarted, true)
 }
 
+// With nothing to delete, the running API and its unused code still work.
+func TestResetBeforeTheFirstAccountKeepsTheCode(t *testing.T) {
+	ctx := context.Background()
+	s, st := newService(t)
+	code := initFirstAccess(t, s)
+
+	if users, sessions, err := st.ResetAccount(ctx); err != nil || users != 0 || sessions != 0 {
+		t.Fatalf("ResetAccount = %d, %d, %v; want 0, 0, nil", users, sessions, err)
+	}
+	assertOpen(t, s, true)
+	if _, _, err := s.CreateFirstAccount(ctx, code, "maria", "correct horse"); err != nil {
+		t.Errorf("CreateFirstAccount after the reset: %v", err)
+	}
+}
+
 func TestValidateCredentials(t *testing.T) {
 	const allowed = "abcdefghijklmnopqrstuvwxyz0123456789._-"
 	refused := []string{"A", " ", "@", "/", "é", "\n", "\x00"}

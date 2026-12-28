@@ -62,7 +62,7 @@ Every job line has a `job_id`, so you can follow one job by its ID.
 | The page opens on another device but its buttons do nothing, or it says "API indisponível" | That address must be in four [settings](../README.md#settings): `PRINTHUB_WEB_DEV_HOSTS`, `PRINTHUB_API_ADDR`, `NEXT_PUBLIC_API_URL` and `PRINTHUB_CORS_ALLOWED_ORIGINS` |
 | `database schema version … is newer than this binary supports` | The code is older than the data: go back to the newer code, or restore the backup you made before the update |
 | Checks fail after an update | Run `proto install` again: the pinned tool versions may have changed |
-| The first access page asks for a code | Copy the `setup_code` from the API lines in the terminal. Each start of the API makes a new one, so use the last. If it is not there, `PRINTHUB_LOG_LEVEL` is `warn` or `error`: start the app without it |
+| The first access page asks for a code | Copy the `setup_code` from the API lines in the terminal. Each start of the API makes a new one, so use the last |
 | You forgot your password | See [Forgotten password](#forgotten-password) |
 
 A failed job shows its reason in the print queue. In the logs and in the API it is one of these codes:
