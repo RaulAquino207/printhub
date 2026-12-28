@@ -22,11 +22,13 @@ It works on your computer, with **simulated** printers or a CUPS server. It has 
 Once per machine, install [proto](https://moonrepo.dev/proto), which installs the tool versions pinned in [`.prototools`](.prototools), and create your account (there is no sign-up screen):
 
 ```bash
-curl -fsSL https://moonrepo.dev/install/proto.sh | bash
+curl -fsSL https://moonrepo.dev/install/proto.sh | bash   # then open a new terminal
 proto install                  # moon, Go, Node.js and pnpm
 moon setup
-(cd apps/api && go run ./cmd/printhub-api user add <username>)   # asks for the password twice
+(cd apps/api && go run ./cmd/printhub-api user add maria)
 ```
+
+Put your own username in place of `maria`. The last command asks for the password twice.
 
 Then, every time:
 

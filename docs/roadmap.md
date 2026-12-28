@@ -35,4 +35,4 @@ Commit messages below are suggestions; the actual history is in `git log`.
 
 ## Future (not planned yet)
 
-PDF preview, richer history, retries, more document formats, scanning, Home Assistant power control, per-user permissions, a generated API contract package shared by web and api.
+Richer history, retries, more document formats, scanning, Home Assistant power control, per-user permissions, a generated API contract package shared by web and api.

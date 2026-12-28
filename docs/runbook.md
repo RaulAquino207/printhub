@@ -8,14 +8,22 @@ There is no production deploy yet (roadmap milestones 14 to 16): PrintHub runs o
 
 ## Back up
 
-Everything to keep is in `apps/api/data`: the database (users, sessions, jobs) and the documents of unfinished jobs.
+Everything to keep is in one folder: the database (users, sessions, jobs) and the documents of unfinished jobs. The commands below call it `DATA`. If you set `PRINTHUB_DATA_DIR`, put that folder there, as an absolute path.
 
-1. Stop the app: `Ctrl+C` in the terminal that runs `moon run api:dev web:dev`.
-2. Copy the folder:
+1. In the print queue, wait until every job is finished, or cancel it. A job saved as unfinished would **print again** after a restore.
+2. Stop the app: `Ctrl+C` in the terminal that runs `moon run api:dev web:dev`.
+3. Check that no job was left. This must print nothing; if it prints a file, start the app and go back to step 1:
+
+```bash
+DATA=apps/api/data
+ls "$DATA/documents"
+```
+
+4. Copy the folder, in the same terminal:
 
 ```bash
 mkdir -m 700 -p ~/printhub-backups
-tar -czf ~/printhub-backups/printhub-$(date +%F).tar.gz -C apps/api data
+tar -czf ~/printhub-backups/printhub-$(date +%F).tar.gz -C "$DATA" .
 ```
 
 A second backup on the same day replaces the first one.
@@ -27,13 +35,16 @@ A second backup on the same day replaces the first one.
 
 ```bash
 ls ~/printhub-backups
-mv apps/api/data ~/printhub-backups/data-before-restore-$(date +%F-%H%M)
-tar -xzf ~/printhub-backups/printhub-2026-12-28.tar.gz -C apps/api
+DATA=apps/api/data
+mv "$DATA" ~/printhub-backups/data-before-restore-$(date +%F-%H%M)
+mkdir -m 700 "$DATA"
+tar -xzf ~/printhub-backups/printhub-2026-12-28.tar.gz -C "$DATA"
 ```
 
-3. Start the app, sign in and check the print queue. Then delete the `data-before-restore-…` folder.
+3. Before you start the app, run `ls "$DATA/documents"`. If it prints a file, the backup has an unfinished job, which prints as soon as the API starts.
+4. Start the app, sign in and check the print queue. Then delete the `data-before-restore-…` folder.
 
-**Last tested restore:** 2026-12-28, on Linux with a temporary copy: one user and one finished job came back identical.
+**Last tested restore:** 2026-12-28, on Linux with temporary copies, for the default folder and for a `PRINTHUB_DATA_DIR`. One user and one finished job came back identical.
 
 ## Logs
 
