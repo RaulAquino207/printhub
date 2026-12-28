@@ -14,7 +14,7 @@ import { PrinterEditor } from "@/features/printers/printer-editor"
 import { PrinterImage } from "@/features/printers/printer-image"
 import { PrinterStatusLabel } from "@/features/printers/printer-status"
 import type { Printer } from "@/features/printers/printers"
-import { useRetryWithFocus, type Load } from "@/hooks/use-load"
+import { hasFailed, useRetryWithFocus, type Load } from "@/hooks/use-load"
 
 const HEADING_ID = "printers-heading"
 const REGISTER_ID = "register-printer"
@@ -38,24 +38,31 @@ export function PrintersPanel({
   // The dialog stays set after closing: it still shows while it fades out.
   const [dialog, setDialog] = useState<Dialog>({ kind: "editor" })
   const [open, setOpen] = useState(false)
+  const [opening, setOpening] = useState(0)
   const [done, setDone] = useState<string>()
   // The button to focus when the dialog closes, by id: a successful change
   // may add or remove its row.
   const focusId = useRef(REGISTER_ID)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const alertRef = useRef<HTMLDivElement>(null)
-  const retry = useRetryWithFocus(printers, headingRef, alertRef)
+  const retry = useRetryWithFocus(
+    printers,
+    hasFailed(printers),
+    headingRef,
+    alertRef
+  )
 
   function show(dialog: Dialog, openedBy: string) {
     focusId.current = openedBy
     setDone(undefined)
     setDialog(dialog)
     setOpen(true)
+    setOpening((n) => n + 1)
   }
 
   function saved(printer: Printer) {
     focusId.current = editId(printer)
-    printers.update((list) =>
+    printers.update((list = []) =>
       dialog.printer
         ? list.map((p) => (p.id === printer.id ? printer : p))
         : [...list, printer]
@@ -70,7 +77,7 @@ export function PrintersPanel({
     const index = list.findIndex((p) => p.id === printer.id)
     const neighbor = list[index + 1] ?? list[index - 1]
     focusId.current = neighbor ? editId(neighbor) : REGISTER_ID
-    printers.update((list) => list.filter((p) => p.id !== printer.id))
+    printers.update((list = []) => list.filter((p) => p.id !== printer.id))
     setDone("Impressora apagada.")
     setOpen(false)
     printers.refresh() // a load in progress would bring it back
@@ -113,8 +120,7 @@ export function PrintersPanel({
 
       {printers.status === "loading" && <PrintersSkeleton />}
 
-      {(printers.status === "error" ||
-        (printers.status === "success" && printers.stale)) && (
+      {hasFailed(printers) && (
         <Alert ref={alertRef} tabIndex={-1} variant="destructive">
           <CircleAlert aria-hidden />
           <AlertTitle>Não foi possível carregar as impressoras.</AlertTitle>
@@ -158,6 +164,7 @@ export function PrintersPanel({
       <PrinterEditor
         {...dialogProps}
         open={open && dialog.kind === "editor"}
+        opening={opening}
         printer={dialog.printer}
         serverUrl={serverUrl}
         onSaved={saved}

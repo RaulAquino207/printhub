@@ -112,25 +112,48 @@ export function statusHint({ status, queueName }: Printer) {
 }
 
 export type QueueChoices = {
-  /** Fresh data of the queue the edited printer is linked to. */
-  current?: Queue
+  /** The queue the edited printer is linked to. */
+  current?: { name: string; model?: string }
   free: Queue[]
   /** Linked to other printers. */
   taken: Queue[]
 }
 
-/** Splits the queues by who can choose them; `printerId` is being edited. */
+/** Splits the queues by who can choose them; `printer` is being edited. */
 export function queueChoices(
   queues: Queue[],
-  printerId?: string
+  printer?: Pick<Printer, "id" | "queueName">,
+  /** The queue the API last refused for this printer, as already linked. */
+  refused?: string
 ): QueueChoices {
-  const choices: QueueChoices = { free: [], taken: [] }
-  for (const queue of queues) {
-    if (queue.linkedPrinterId === null) choices.free.push(queue)
-    else if (queue.linkedPrinterId === printerId) choices.current = queue
-    else choices.taken.push(queue)
+  const own = queues.find((q) => printer && q.linkedPrinterId === printer.id)
+  // The link stays a choice when the server does not list the queue.
+  const name = printer?.queueName
+  const current =
+    name && (own || name !== refused) ? { name, model: own?.model } : undefined
+  return {
+    current,
+    free: queues.filter(
+      (q) => q.linkedPrinterId === null && q.name !== current?.name
+    ),
+    taken: queues.filter((q) => q.linkedPrinterId !== null && q !== own),
   }
-  return choices
+}
+
+/** The same queues after the API said that `name` belongs to a printer. */
+export function withTakenQueue(answer: ServerAnswer, name: string) {
+  return {
+    ...answer,
+    queues: answer.queues.map((q) =>
+      q.name === name
+        ? {
+            ...q,
+            linkedPrinterId: "unknown",
+            linkedPrinterName: "outra impressora",
+          }
+        : q
+    ),
+  }
 }
 
 /** What to say about the queues in the printer form, if anything. */
@@ -142,6 +165,8 @@ export function queuesNotice(
   if (queues.status === "loading") return { text: "Carregando filas…" }
   if (queues.status === "error")
     return { text: "Não foi possível carregar as filas.", failed: true }
+  if (queues.stale)
+    return { text: "Não foi possível atualizar as filas.", failed: true }
   const { reachable, queues: found } = queues.data
   if (!reachable) {
     return serverUrl === ""

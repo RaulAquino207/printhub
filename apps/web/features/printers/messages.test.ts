@@ -7,6 +7,7 @@ import {
   queuesNotice,
   QUEUE_TAKEN,
   statusHint,
+  withTakenQueue,
 } from "@/features/printers/messages"
 import type { Queue, ServerAnswer } from "@/features/printers/print-server"
 import type { Printer } from "@/features/printers/printers"
@@ -93,10 +94,11 @@ describe("queueChoices", () => {
   const mine = queue("mine", "1")
   const other = queue("other", "2")
   const free = queue("free")
+  const printer = { id: "1", queueName: "mine" }
 
   it("separates the current queue, the free ones and the taken ones", () => {
-    expect(queueChoices([mine, other, free], "1")).toEqual({
-      current: mine,
+    expect(queueChoices([mine, other, free], printer)).toEqual({
+      current: { name: "mine", model: "" },
       free: [free],
       taken: [other],
     })
@@ -108,14 +110,47 @@ describe("queueChoices", () => {
       taken: [mine, other],
     })
   })
+
+  it("keeps the link the server does not list", () => {
+    expect(queueChoices([], printer).current).toEqual({ name: "mine" })
+  })
+
+  it("does not offer a refused queue until a new list has it free", () => {
+    const old = withTakenQueue(answer(free, other), "free")
+    expect(queueChoices(old.queues, undefined, "free")).toEqual({
+      free: [],
+      taken: [
+        {
+          ...free,
+          linkedPrinterId: "unknown",
+          linkedPrinterName: "outra impressora",
+        },
+        other,
+      ],
+    })
+    expect(queueChoices([free], undefined, "free").free).toEqual([free])
+  })
+
+  it("does not offer the current queue after it was refused", () => {
+    const { queues } = withTakenQueue(answer(mine), "mine")
+    expect(queueChoices(queues, printer, "mine").current).toBeUndefined()
+    expect(queueChoices([], printer, "mine").current).toBeUndefined()
+    expect(queueChoices([mine], printer, "mine").current).toBeDefined()
+  })
+
+  it("offers a queue once", () => {
+    const unlinked = queue("mine")
+    expect(queueChoices([unlinked], printer).free).toEqual([])
+    expect(queueChoices([unlinked], printer, "mine")).toEqual({
+      free: [unlinked],
+      taken: [],
+    })
+  })
 })
 
 describe("queuesNotice", () => {
-  const loaded = (data: ServerAnswer): Loaded<ServerAnswer> => ({
-    status: "success",
-    data,
-    stale: false,
-  })
+  const loaded = (data: ServerAnswer, stale = false) =>
+    ({ status: "success", data, stale }) satisfies Loaded<ServerAnswer>
 
   it("asks for the address before blaming the server", () => {
     expect(queuesNotice(loaded(unreachable), "")).toEqual({
@@ -132,6 +167,13 @@ describe("queuesNotice", () => {
     expect(queuesNotice(loaded(answer(queue("a", "1")))).text).toBe(
       "Todas as filas já estão vinculadas."
     )
+  })
+
+  it("says when the list is from before a failure", () => {
+    expect(queuesNotice(loaded(answer(queue("a")), true))).toEqual({
+      text: "Não foi possível atualizar as filas.",
+      failed: true,
+    })
   })
 
   it("says nothing when there is a queue to choose", () => {

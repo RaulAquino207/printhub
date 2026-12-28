@@ -97,7 +97,8 @@ function summarize(options: PrintOptions, kind: DocumentKind | null) {
 export function NewPrintJob() {
   const printers = useLoad(fetchPrinters)
   const [file, setFile] = useState<File | null>(null)
-  const [chosenPrinterId, setChosenPrinterId] = useState<string>()
+  // null: the chosen printer was refused, and another choice is needed.
+  const [chosenPrinterId, setChosenPrinterId] = useState<string | null>()
   // null means "the defaults of the selected printer".
   const [options, setOptions] = useState<PrintOptions | null>(null)
   const [errors, setErrors] = useState<Errors>({})
@@ -115,7 +116,8 @@ export function NewPrintJob() {
       ? printers.data.filter((p) => p.status === "online")
       : []
   // Until the user chooses, preselect the first printer that can print now.
-  const printerId = chosenPrinterId ?? available[0]?.id
+  const printerId =
+    chosenPrinterId === undefined ? available[0]?.id : chosenPrinterId
   const printer = available.find((p) => p.id === printerId)
   const effectiveOptions =
     options ?? (printer ? defaultOptions(printer.capabilities) : null)
@@ -182,9 +184,8 @@ export function NewPrintJob() {
           )
         )
         if (err.fields.some((f) => f.field === "printerId")) {
-          // The list is out of date. Keeping this one as the choice stops the
-          // reload from preselecting another printer.
-          setChosenPrinterId(printer.id)
+          // The list is out of date.
+          setChosenPrinterId(null)
           setOptions(null)
           printers.refresh()
         }

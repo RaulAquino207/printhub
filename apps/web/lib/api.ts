@@ -1,3 +1,5 @@
+import type { Check } from "@/lib/shape"
+
 /**
  * Base URL of the PrintHub API. The web and the API are separate origins
  * (ADR 0003), so the browser calls the API cross-origin.
@@ -48,9 +50,13 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
 /** After this, a silent API is an error the visitor can act on. */
 const TIMEOUT_MS = 10_000
 
-/** Sends and receives JSON; throws ApiError when the API refuses. */
+/**
+ * Sends and receives JSON; throws ApiError when the API refuses, or when its
+ * answer is not what `isExpected` describes.
+ */
 export async function requestJson<T>(
   path: string,
+  isExpected: Check<T>,
   {
     method,
     body,
@@ -66,7 +72,9 @@ export async function requestJson<T>(
   })
   if (!res.ok) throw await toApiError(res)
   // 204 has no body.
-  return res.status === 204 ? (undefined as T) : res.json()
+  const answer: unknown = res.status === 204 ? undefined : await res.json()
+  if (!isExpected(answer)) throw new ApiError(res.status, "unexpected_answer")
+  return answer
 }
 
 export type FieldError = { field: string; reason: string }

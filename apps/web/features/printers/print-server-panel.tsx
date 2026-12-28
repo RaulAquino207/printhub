@@ -25,7 +25,7 @@ import {
   type PrintServer,
   type ServerAnswer,
 } from "@/features/printers/print-server"
-import { useRetryWithFocus, type Load } from "@/hooks/use-load"
+import { hasFailed, useRetryWithFocus, type Load } from "@/hooks/use-load"
 
 const HEADING_ID = "print-server-heading"
 
@@ -38,7 +38,7 @@ export function PrintServerPanel({
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const alertRef = useRef<HTMLDivElement>(null)
-  const retry = useRetryWithFocus(server, inputRef, alertRef)
+  const retry = useRetryWithFocus(server, hasFailed(server), inputRef, alertRef)
 
   return (
     <section aria-labelledby={HEADING_ID} className="flex flex-col gap-3">
@@ -85,7 +85,6 @@ export function PrintServerPanel({
             server.update(() => saved)
             onSaved()
           }}
-          onUncertain={server.refresh}
         />
       )}
     </section>
@@ -96,13 +95,10 @@ function PrintServerForm({
   server,
   inputRef,
   onSaved,
-  onUncertain,
 }: {
   server: PrintServer
   inputRef: RefObject<HTMLInputElement | null>
   onSaved: (server: PrintServer) => void
-  /** The address may have been saved, or not. */
-  onUncertain: () => void
 }) {
   const [url, setUrl] = useState(server.url)
   const [action, setAction] = useState<"testing" | "saving">()
@@ -159,9 +155,7 @@ function PrintServerForm({
       setUrl(server.url)
       onSaved(server)
     } catch (err) {
-      const failure = explainFailure(err, "saveServer")
-      setFailure(failure)
-      if (failure.alert) onUncertain()
+      setFailure(explainFailure(err, "saveServer"))
     }
     setAction(undefined)
   }

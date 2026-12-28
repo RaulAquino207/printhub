@@ -3,10 +3,37 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 
 export type Loaded<T> =
-  | { status: "loading" }
+  /** `data` is from before a retry, when there is any. */
+  | { status: "loading"; data?: T }
   | { status: "error" }
-  /** `stale`: the last refresh failed, and `data` is from before it. */
+  /** `stale`: the last load failed, and `data` is from before it. */
   | { status: "success"; data: T; stale: boolean }
+
+export function hasFailed(state: Loaded<unknown>) {
+  return state.status === "error" || (state.status === "success" && state.stale)
+}
+
+/** What was loaded or confirmed so far; a failure never throws it away. */
+export function knownData<T>(state: Loaded<T>): T | undefined {
+  return state.status === "error" ? undefined : state.data
+}
+
+export function afterFailure<T>(state: Loaded<T>): Loaded<T> {
+  const data = knownData(state)
+  return data === undefined
+    ? { status: "error" }
+    : { status: "success", data, stale: true }
+}
+
+export function afterChange<T>(
+  state: Loaded<T>,
+  change: (data: T | undefined) => T | undefined
+): Loaded<T> {
+  const data = change(knownData(state))
+  return data === undefined
+    ? state
+    : { status: "success", data, stale: hasFailed(state) }
+}
 
 /**
  * Loads data from the API when the component mounts. `load` must be a stable
@@ -26,11 +53,7 @@ export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>) {
       })
       .catch(() => {
         if (controller.signal.aborted) return
-        setState((prev) =>
-          prev.status === "success"
-            ? { ...prev, stale: true }
-            : { status: "error" }
-        )
+        setState(afterFailure)
       })
 
     return () => controller.abort()
@@ -39,18 +62,19 @@ export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>) {
   /** Loads again and keeps showing the current data until then. */
   const refresh = useCallback(() => setAttempt((n) => n + 1), [])
 
-  /** Loads again from scratch, after an error. */
+  /** Loads again after a failure, and shows it. */
   const retry = useCallback(() => {
-    setState({ status: "loading" })
+    setState((prev) => ({ status: "loading", data: knownData(prev) }))
     refresh()
   }, [refresh])
 
-  /** Changes the data with what the API answered to another request. */
+  /**
+   * Changes the data with what the API answered to another request. `change`
+   * gets undefined when nothing was loaded, and returns it to change nothing.
+   */
   const update = useCallback(
-    (change: (data: T) => T) =>
-      setState((prev) =>
-        prev.status === "success" ? { ...prev, data: change(prev.data) } : prev
-      ),
+    (change: (data: T | undefined) => T | undefined) =>
+      setState((prev) => afterChange(prev, change)),
     []
   )
 
@@ -61,10 +85,11 @@ export type Load<T> = ReturnType<typeof useLoad<T>>
 
 /**
  * A `retry` for a button that disappears while loading: the focus goes to the
- * result, or to the new error.
+ * result, or to the error when it `failed` again.
  */
 export function useRetryWithFocus(
   { status, retry }: Pick<Load<unknown>, "status" | "retry">,
+  failed: boolean,
   result: RefObject<HTMLElement | null>,
   error: RefObject<HTMLElement | null>
 ) {
@@ -73,9 +98,9 @@ export function useRetryWithFocus(
   useEffect(() => {
     if (!retrying.current || status === "loading") return
     retrying.current = false
-    const target = status === "error" ? error : result
+    const target = failed ? error : result
     target.current?.focus()
-  }, [status, result, error])
+  }, [status, failed, result, error])
 
   return () => {
     retrying.current = true

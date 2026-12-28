@@ -35,6 +35,7 @@ import {
   queueChoices,
   queuesNotice,
   QUEUE_TAKEN,
+  withTakenQueue,
 } from "@/features/printers/messages"
 import { fetchQueues, type Queue } from "@/features/printers/print-server"
 import {
@@ -42,7 +43,7 @@ import {
   updatePrinter,
   type Printer,
 } from "@/features/printers/printers"
-import { useLoad, useRetryWithFocus } from "@/hooks/use-load"
+import { knownData, useLoad, useRetryWithFocus } from "@/hooks/use-load"
 
 /** The select needs a value for "no queue"; a queue name is never empty. */
 const NO_QUEUE = ""
@@ -59,11 +60,14 @@ type FormProps = {
 /** Registers a printer, or changes its name and its queue. */
 export function PrinterEditor({
   open,
+  opening,
   onClose,
   finalFocus,
   ...form
 }: FormProps & {
   open: boolean
+  /** Changes each time it opens, so the form starts over. */
+  opening: number
   onClose: () => void
   finalFocus: () => HTMLElement | null
 }) {
@@ -84,8 +88,12 @@ export function PrinterEditor({
         <DialogTitle className="text-lg">
           {form.printer ? "Editar impressora" : "Cadastrar impressora"}
         </DialogTitle>
-        {/* Mounted with the dialog, so it starts over each time it opens. */}
-        <PrinterForm {...form} saving={saving} onSavingChange={setSaving} />
+        <PrinterForm
+          key={opening}
+          {...form}
+          saving={saving}
+          onSavingChange={setSaving}
+        />
       </DialogContent>
     </Dialog>
   )
@@ -109,19 +117,34 @@ function PrinterForm({
   const [queueName, setQueueName] = useState<string | null>(
     printer?.queueName ?? NO_QUEUE
   )
+  const [refusedQueue, setRefusedQueue] = useState<string>()
   const [failure, setFailure] = useState(NO_FAILURE)
   const nameRef = useRef<HTMLInputElement>(null)
   const queueRef = useRef<HTMLButtonElement>(null)
   const noticeRef = useRef<HTMLParagraphElement>(null)
   const alertRef = useRef<HTMLDivElement>(null)
-  const retryQueues = useRetryWithFocus(queues, queueRef, noticeRef)
+  const notice = queuesNotice(queues, serverUrl)
+  const retryQueues = useRetryWithFocus(
+    queues,
+    notice.failed ?? false,
+    queueRef,
+    noticeRef
+  )
 
   const errors = failure.fields
   const { current, free, taken } = queueChoices(
-    queues.status === "success" ? queues.data.queues : [],
-    printer?.id
+    knownData(queues)?.queues ?? [],
+    printer,
+    refusedQueue
   )
-  const notice = queuesNotice(queues, serverUrl)
+  // The option of the last choice stays when it is no longer a free queue:
+  // without it the select goes back to its first value by itself. The API says
+  // whether the choice is still good.
+  const lastChoice = queueName ?? refusedQueue
+  const unlisted =
+    lastChoice &&
+    lastChoice !== current?.name &&
+    !free.some((queue) => queue.name === lastChoice)
   const progress = printer ? "Salvando alterações…" : "Cadastrando impressora…"
 
   useEffect(() => {
@@ -160,8 +183,9 @@ function PrinterForm({
       setFailure(failure)
       if (failure.fields.queueName === QUEUE_TAKEN) {
         setQueueName(null)
-        // Not retry: the select goes back to the first value by itself when
-        // the options disappear while loading.
+        // Not a choice anymore, even if the new list does not arrive.
+        setRefusedQueue(queueName)
+        queues.update((answer) => answer && withTakenQueue(answer, queueName))
         queues.refresh()
       }
       if (failure.alert) onUncertain()
@@ -237,12 +261,20 @@ function PrinterForm({
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
                 <SelectItem value={NO_QUEUE}>Sem vínculo</SelectItem>
-                {printer?.queueName && (
-                  <SelectItem value={printer.queueName}>
+                {current && (
+                  <SelectItem value={current.name}>
                     <QueueLabel
-                      name={printer.queueName}
-                      detail={current?.model ?? "Vínculo atual"}
+                      name={current.name}
+                      detail={current.model ?? "Vínculo atual"}
                     />
+                  </SelectItem>
+                )}
+                {unlisted && (
+                  <SelectItem
+                    value={lastChoice}
+                    disabled={lastChoice === refusedQueue}
+                  >
+                    <QueueLabel name={lastChoice} />
                   </SelectItem>
                 )}
                 {free.length > 0 && (

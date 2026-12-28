@@ -1,4 +1,14 @@
 import { requestJson } from "@/lib/api"
+import {
+  arrayOf,
+  isBoolean,
+  isNumber,
+  isString,
+  isUndefined,
+  nullable,
+  oneOf,
+  shape,
+} from "@/lib/shape"
 
 // Mirrors the API contract of /api/v1/printers.
 
@@ -28,28 +38,51 @@ export type Printer = {
   capabilities: PrinterCapabilities
 }
 
+const isPrinter = shape<Printer>({
+  id: isString,
+  name: isString,
+  model: isString,
+  queueName: nullable(isString),
+  status: oneOf<PrinterStatus>(
+    "online",
+    "offline",
+    "unlinked",
+    "queue_missing",
+    "server_unreachable"
+  ),
+  simulated: isBoolean,
+  capabilities: shape<PrinterCapabilities>({
+    colorModes: arrayOf(oneOf<ColorMode>("monochrome", "color")),
+    paperSizes: arrayOf(isString),
+    orientations: arrayOf(oneOf<Orientation>("portrait", "landscape")),
+    duplex: isBoolean,
+    pageRanges: isBoolean,
+    maxCopies: isNumber,
+  }),
+})
+
+const PATH = "/api/v1/printers"
+
 export async function fetchPrinters(signal?: AbortSignal): Promise<Printer[]> {
-  const body = await requestJson<{ printers: Printer[] }>("/api/v1/printers", {
-    signal,
-  })
-  return body.printers
+  const isList = shape({ printers: arrayOf(isPrinter) })
+  return (await requestJson(PATH, isList, { signal })).printers
 }
 
 export type PrinterInput = Pick<Printer, "name" | "queueName">
 
 export function createPrinter(input: PrinterInput): Promise<Printer> {
-  return requestJson("/api/v1/printers", { method: "POST", body: input })
+  return requestJson(PATH, isPrinter, { method: "POST", body: input })
 }
 
 export function updatePrinter(
   id: string,
   input: PrinterInput
 ): Promise<Printer> {
-  return requestJson(`/api/v1/printers/${id}`, { method: "PUT", body: input })
+  return requestJson(`${PATH}/${id}`, isPrinter, { method: "PUT", body: input })
 }
 
 export function deletePrinter(id: string): Promise<void> {
-  return requestJson(`/api/v1/printers/${id}`, { method: "DELETE" })
+  return requestJson(`${PATH}/${id}`, isUndefined, { method: "DELETE" })
 }
 
 const paperSizeLabels: Record<string, string> = {

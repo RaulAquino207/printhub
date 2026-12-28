@@ -1,5 +1,6 @@
 "use client"
 
+import { useRef } from "react"
 import Link from "next/link"
 import { CircleAlert, Printer } from "lucide-react"
 
@@ -15,7 +16,7 @@ import {
   describeCapabilities,
   type Printer as PrinterData,
 } from "@/features/printers/printers"
-import type { Load } from "@/hooks/use-load"
+import { hasFailed, useRetryWithFocus, type Load } from "@/hooks/use-load"
 import { cn } from "@/lib/utils"
 
 const HEADING_ID = "printer-picker-heading"
@@ -33,16 +34,30 @@ export function PrinterPicker({
   onValueChange: (id: string) => void
   error?: string
 }) {
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const alertRef = useRef<HTMLDivElement>(null)
+  const retry = useRetryWithFocus(
+    printers,
+    hasFailed(printers),
+    headingRef,
+    alertRef
+  )
+
   return (
     <section aria-labelledby={HEADING_ID} className="flex flex-col gap-3">
-      <h2 id={HEADING_ID} className="text-lg font-semibold">
+      <h2
+        ref={headingRef}
+        id={HEADING_ID}
+        tabIndex={-1}
+        className="rounded-sm text-lg font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
         Impressora
       </h2>
 
       {printers.status === "loading" && <PrinterListSkeleton />}
 
-      {printers.status === "error" && (
-        <Alert variant="destructive">
+      {hasFailed(printers) && (
+        <Alert ref={alertRef} tabIndex={-1} variant="destructive">
           <CircleAlert aria-hidden />
           <AlertTitle>Não foi possível carregar as impressoras.</AlertTitle>
           <AlertDescription>
@@ -51,7 +66,7 @@ export function PrinterPicker({
               variant="outline"
               size="sm"
               className="text-foreground"
-              onClick={printers.retry}
+              onClick={retry}
             >
               Tentar novamente
             </Button>
