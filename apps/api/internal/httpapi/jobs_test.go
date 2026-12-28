@@ -253,6 +253,49 @@ func TestCreateJobSaveFailureRemovesFile(t *testing.T) {
 	}
 }
 
+// The file may already be stored when reading the rest of the body fails.
+func TestCreateJobReadFailureRemovesFile(t *testing.T) {
+	const partHeader = "--x\r\nContent-Disposition: form-data; name="
+	file := partHeader + "\"file\"; filename=\"a.pdf\"\r\n\r\n" + string(validPDF) + "\r\n"
+
+	tests := []struct {
+		name     string
+		rest     string // the body after a valid file
+		wantCode int
+		wantErr  string
+	}{
+		{"second file", file + "--x--\r\n", http.StatusBadRequest, "invalid_request"},
+		{"field too large", partHeader + "\"options\"\r\n\r\n" + strings.Repeat("x", maxFieldBytes+1) + "\r\n--x--\r\n", http.StatusBadRequest, "invalid_request"},
+		{"malformed part", "--x\r\nnot a header\r\n\r\n--x--\r\n", http.StatusBadRequest, "invalid_request"},
+		{"cut off", partHeader + "\"options\"\r\n\r\n{", http.StatusBadRequest, "invalid_request"},
+		{"body too large", partHeader + "\"other\"\r\n\r\n" + strings.Repeat("x", testMaxBytes+multipartOverhead) + "\r\n--x--\r\n", http.StatusRequestEntityTooLarge, "file_too_large"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv(t)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/jobs", strings.NewReader(file+tt.rest))
+			req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+			rec := httptest.NewRecorder()
+
+			env.signedIn.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status = %d, want %d; body: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			if code := decodeError(t, rec).Code; code != tt.wantErr {
+				t.Errorf("code = %q, want %q", code, tt.wantErr)
+			}
+			if files := env.storedFiles(t); len(files) != 0 {
+				t.Errorf("files left behind: %v", files)
+			}
+			if len(env.savedJobs(t)) != 0 || env.notified != 0 {
+				t.Error("a failed upload must not save a job or wake the worker")
+			}
+		})
+	}
+}
+
 func TestCreateJobRejectsNonMultipart(t *testing.T) {
 	env := newTestEnv(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/jobs", strings.NewReader(`{"printerId":"mono"}`))
