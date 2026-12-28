@@ -180,4 +180,4 @@ Example printer:
 | Printing | Mock provider, or CUPS with virtual queues | CUPS provider → Raspberry Pi |
 | Access | This machine | Tailscale + application authentication |
 
-Production infrastructure (Docker images, CI, Coolify, Traefik, TLS, DNS) is implemented only after explicit approval.
+Production infrastructure (Docker images, Coolify, Traefik, TLS, DNS) is implemented only after explicit approval.

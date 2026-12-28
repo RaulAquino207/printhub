@@ -77,7 +77,7 @@ The virtual queues print to `/dev/null`. See [docs/learning/infra/ipp-and-cups.m
 moon run :test :vet :typecheck :lint :imports :format :build
 ```
 
-It runs every check of both apps. The first `:imports` takes a few minutes, because Go downloads and compiles golangci-lint once. For one app, use its name: `moon run api:test`.
+It runs every check of both apps; GitHub runs the same command on every pull request. The first `:imports` takes a few minutes, because Go downloads and compiles golangci-lint once. For one app, use its name: `moon run api:test`.
 
 ## Update
 
