@@ -1,3 +1,4 @@
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs"
 import { describe, expect, it } from "vitest"
 
 import { jpegToPdf } from "@/lib/pdf-writer"
@@ -44,7 +45,6 @@ describe("jpegToPdf", () => {
   })
 
   it("is readable by pdf.js", async () => {
-    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs")
     // In pdf.js 6 the loading task owns the document: destroy it, not the document.
     const task = pdfjs.getDocument({ data: pdf.slice() })
     const doc = await task.promise
