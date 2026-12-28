@@ -81,8 +81,6 @@ It runs every check of both apps. For one app, use its name: `moon run api:test`
 
 ## Update
 
-Back up first ([runbook](docs/runbook.md#back-up)), then:
-
 ```bash
 git pull
 proto install                  # only downloads what changed
@@ -92,7 +90,7 @@ moon run api:dev web:dev       # installs new packages and updates the database
 ## Documentation
 
 - [Architecture](docs/architecture.md): the parts, and which file to open for each change
-- [Runbook](docs/runbook.md): backup, restore, logs and what to do when it breaks
+- [Runbook](docs/runbook.md): logs and what to do when it breaks
 - [Architecture Decision Records](docs/adr/): why it is like this
 - [Roadmap](docs/roadmap.md)
 - [Hardware](docs/hardware.md) and the [Raspberry Pi print bridge runbook](docs/runbooks/raspberry-pi-print-bridge.md)
