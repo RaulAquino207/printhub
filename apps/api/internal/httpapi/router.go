@@ -44,7 +44,6 @@ type server struct {
 	documents    *document.Storage
 	worker       *worker.Worker
 	auth         *auth.Service
-	loginLimiter *auth.LoginLimiter
 	cookieSecure bool
 }
 
@@ -59,7 +58,6 @@ func NewRouter(deps Dependencies) http.Handler {
 		worker:    deps.Worker,
 		auth:      deps.Auth,
 
-		loginLimiter: auth.NewLoginLimiter(),
 		cookieSecure: deps.CookieSecure,
 	}
 

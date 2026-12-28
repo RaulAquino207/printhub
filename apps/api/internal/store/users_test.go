@@ -140,7 +140,7 @@ func TestLegacyAccountsKeepWorking(t *testing.T) {
 			t.Errorf("%d users: InitFirstAccess = %q, %v; want no code", existing, code, err)
 		}
 		for i := range existing {
-			if _, _, err := svc.Login(ctx, fmt.Sprintf("user%d", i), legacyPassword); err != nil {
+			if _, _, err := svc.Login(ctx, "", fmt.Sprintf("user%d", i), legacyPassword); err != nil {
 				t.Errorf("%d users: user%d cannot sign in: %v", existing, i, err)
 			}
 		}

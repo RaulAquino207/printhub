@@ -110,22 +110,19 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	release, wait := s.loginLimiter.Reserve(clientHost(r))
-	if release == nil {
+	token, user, err := s.auth.Login(r.Context(), clientHost(r), req.Username, req.Password)
+	var tooMany *auth.TooManyAttemptsError
+	switch {
+	case errors.As(err, &tooMany):
 		s.logger.Warn("login refused: too many wrong passwords")
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(tooMany.RetryAfter.Seconds()))))
 		writeError(w, http.StatusTooManyRequests, "too_many_attempts", "too many wrong passwords, try again later")
 		return
-	}
-
-	token, user, err := s.auth.Login(r.Context(), req.Username, req.Password)
-	if errors.Is(err, auth.ErrInvalidCredentials) {
+	case errors.Is(err, auth.ErrInvalidCredentials):
 		s.logger.Warn("failed login")
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		return
-	}
-	release()
-	if err != nil {
+	case err != nil:
 		s.logger.Error("login", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not sign in")
 		return

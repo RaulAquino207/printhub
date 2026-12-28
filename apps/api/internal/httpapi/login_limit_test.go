@@ -5,7 +5,6 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"testing"
 )
 
@@ -20,6 +19,16 @@ func postLogin(h http.Handler, body string, opts ...reqOpt) *httptest.ResponseRe
 	return do(h, http.MethodPost, "/api/v1/auth/login", body, append([]reqOpt{withCSRF}, opts...)...)
 }
 
+func checkTooManyAttempts(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if rec.Code != http.StatusTooManyRequests || decodeError(t, rec).Code != "too_many_attempts" {
+		t.Errorf("login = %d, want 429 too_many_attempts", rec.Code)
+	}
+	if wait, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || wait < 1 || wait > 60 {
+		t.Errorf("Retry-After = %q, want 1 to 60 seconds", rec.Header().Get("Retry-After"))
+	}
+}
+
 func TestLoginIsRefusedAfterFiveWrongPasswords(t *testing.T) {
 	h := newTestEnv(t).router
 	for i := range 5 {
@@ -31,12 +40,7 @@ func TestLoginIsRefusedAfterFiveWrongPasswords(t *testing.T) {
 
 	rec := postLogin(h, rightLogin, from("192.0.2.1:2000"), withHeader("X-Forwarded-For", "192.0.2.9"))
 
-	if rec.Code != http.StatusTooManyRequests || decodeError(t, rec).Code != "too_many_attempts" {
-		t.Fatalf("sixth attempt = %d %s, want 429 too_many_attempts", rec.Code, rec.Body)
-	}
-	if wait, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || wait < 1 || wait > 60 {
-		t.Errorf("Retry-After = %q, want 1 to 60 seconds", rec.Header().Get("Retry-After"))
-	}
+	checkTooManyAttempts(t, rec)
 	if got := rec.Header().Get("Access-Control-Expose-Headers"); got != "Retry-After" {
 		t.Errorf("Access-Control-Expose-Headers = %q, so the web app cannot read Retry-After", got)
 	}
@@ -69,17 +73,22 @@ func TestOnlyWrongPasswordsCountForTheLoginLimit(t *testing.T) {
 
 func TestSimultaneousWrongPasswordsCannotPassTheLoginLimit(t *testing.T) {
 	h := newTestEnv(t).router
-	var checked atomic.Int32
+	recs := make([]*httptest.ResponseRecorder, 20)
 	var wg sync.WaitGroup
-	for range 20 {
-		wg.Go(func() {
-			if postLogin(h, wrongLogin).Code == http.StatusUnauthorized {
-				checked.Add(1)
-			}
-		})
+	for i := range recs {
+		wg.Go(func() { recs[i] = postLogin(h, wrongLogin) })
 	}
 	wg.Wait()
-	if got := checked.Load(); got != 5 {
-		t.Errorf("%d passwords checked, want 5", got)
+
+	checked := 0
+	for _, rec := range recs {
+		if rec.Code == http.StatusUnauthorized {
+			checked++
+			continue
+		}
+		checkTooManyAttempts(t, rec)
+	}
+	if checked != 5 {
+		t.Errorf("%d passwords checked, want 5", checked)
 	}
 }

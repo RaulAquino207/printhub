@@ -137,7 +137,7 @@ func signInTestUser(t *testing.T, st *store.Store, sessions *auth.Service) strin
 	if _, err := st.CreateFirstAccount(ctx, testUsername, string(hash), "unused", now, now); err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := sessions.Login(ctx, testUsername, testPassword)
+	token, _, err := sessions.Login(ctx, "", testUsername, testPassword)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package auth_test
+package auth
 
 import (
 	"math/rand/v2"
@@ -7,8 +7,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/RaulAquino207/printhub/apps/api/internal/auth"
 )
 
 // Compares the limiter with a plain list of every wrong password, over random
@@ -16,7 +14,7 @@ import (
 func TestLoginLimiterAllowsFiveWrongPasswordsPerMinute(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		random := rand.New(rand.NewPCG(1, 2))
-		limiter := auth.NewLoginLimiter()
+		limiter := newLoginLimiter()
 		wrong := map[string][]time.Time{}
 		denied := 0
 
@@ -30,7 +28,7 @@ func TestLoginLimiterAllowsFiveWrongPasswordsPerMinute(t *testing.T) {
 				}
 			}
 
-			release, wait := limiter.Reserve(client)
+			release, wait := limiter.reserve(client)
 
 			if allowed := release != nil; allowed != (len(recent) < 5) {
 				t.Fatalf("attempt %d: allowed = %v after %d wrong passwords in the last minute", i, allowed, len(recent))
@@ -56,31 +54,31 @@ func TestLoginLimiterAllowsFiveWrongPasswordsPerMinute(t *testing.T) {
 
 func TestLoginLimiterOpensAfterTheWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		limiter := auth.NewLoginLimiter()
+		limiter := newLoginLimiter()
 		for range 5 {
-			limiter.Reserve("a")
+			limiter.reserve("a")
 			time.Sleep(time.Second)
 		}
-		_, wait := limiter.Reserve("a")
+		_, wait := limiter.reserve("a")
 
 		time.Sleep(wait - time.Nanosecond)
-		if release, _ := limiter.Reserve("a"); release != nil {
+		if release, _ := limiter.reserve("a"); release != nil {
 			t.Error("allowed before the wait ended")
 		}
 		time.Sleep(time.Nanosecond)
-		if release, _ := limiter.Reserve("a"); release == nil {
+		if release, _ := limiter.reserve("a"); release == nil {
 			t.Error("still denied after the wait")
 		}
 	})
 }
 
 func TestLoginLimiterCountsSimultaneousAttempts(t *testing.T) {
-	limiter := auth.NewLoginLimiter()
+	limiter := newLoginLimiter()
 	var allowed atomic.Int32
 	var wg sync.WaitGroup
 	for range 50 {
 		wg.Go(func() {
-			if release, _ := limiter.Reserve("a"); release != nil {
+			if release, _ := limiter.reserve("a"); release != nil {
 				allowed.Add(1)
 			}
 		})
