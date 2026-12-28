@@ -50,6 +50,9 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | A setting (environment variable) | `../cmd/printhub-api/main.go` and the README |
 | The new print job screen | `features/jobs/new-print-job.tsx` |
 | The print queue screen | `features/jobs/print-queue.tsx` |
+| The printers screen | `features/printers/printers-screen.tsx`, with one file per part |
+| The text of the printers screen and its errors | `features/printers/messages.ts` |
+| The text or icon of a printer status | `features/printers/printer-status.tsx` |
 | The text or icon of a job status, or an error message | `features/jobs/messages.ts`, `features/jobs/job-status-label.tsx` |
 | Colors, spacing and fonts | `app/globals.css` |
 
@@ -57,7 +60,7 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 
 | Component | Location | Responsibility | Status |
 |---|---|---|---|
-| Web | `apps/web` | Next.js App Router UI in pt-BR: new print job, print queue | Implemented: shell, API status, new print job flow (upload, options, live status, cancel), approximate document preview (pdf.js), JPG/PNG converted to PDF in the browser, print queue |
+| Web | `apps/web` | Next.js App Router UI in pt-BR: new print job, print queue, printers | Implemented: shell, API status, new print job flow (upload, options, live status, cancel), approximate document preview (pdf.js), JPG/PNG converted to PDF in the browser, print queue, print server and printer registration |
 | API | `apps/api` | Go + Chi HTTP API: printers, capabilities, uploads, jobs, auth | Implemented |
 | Database | SQLite file owned by the API (`PRINTHUB_DATA_DIR/printhub.db`) | Jobs and their history, the print server address, the registered printers, users and sessions. The state of each printer comes from the provider, not from the database | Implemented |
 | Authentication | `apps/api/internal/auth` + `/api/v1/auth/*` | One account, created in the web app with a code from the API log; bcrypt passwords, 30-day sessions in an HttpOnly cookie, CSRF checks | Implemented |

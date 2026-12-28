@@ -21,7 +21,7 @@ The main screen must let someone pick a PDF, choose a printer and only the optio
 app/page.tsx                              Server Component: page header + <NewPrintJob />
 features/jobs/new-print-job.tsx           Client: owns file, printer, options, errors, progress, job
 ├── features/jobs/document-picker.tsx     controlled: drag and drop + "Selecionar arquivo"
-├── features/printers/printer-picker.tsx  controlled: radio list (offline printers disabled)
+├── features/printers/printer-picker.tsx  controlled: radio list (only online printers can be chosen)
 ├── features/jobs/print-options-form.tsx  controlled: only the capabilities of the selected printer
 └── features/jobs/job-status.tsx          after submit: polls GET /jobs/{id} every second
 features/jobs/jobs.ts                     API contract, createJob (XHR with progress), fetchJob, cancelJob
@@ -94,9 +94,10 @@ moon run api:dev web:dev
 # http://localhost:3000
 ```
 
-- Click "Imprimir" with nothing selected: errors appear next to "Documento".
-- Choose "Laser colorida": the color choice appears; "Laser P&B" shows black and white only.
-- Upload a PDF to "Laser P&B": progress, then "Aguardando a impressora" → "Imprimindo" → "Enviado à impressora" in about 7 seconds, with the history.
-- "Laser com defeito": the job ends in "Falhou — A impressora informou um erro."
+- On "Impressoras", save any address (the default print server is simulated) and register a printer for each of the queues `mock-mono`, `mock-color` and `mock-faulty`.
+- On "Nova impressão", click "Imprimir" without a document: errors appear next to "Documento".
+- Choose the `mock-color` printer: the color choice appears; the `mock-mono` one shows black and white only.
+- Upload a PDF to the `mock-mono` printer: progress, then "Aguardando a impressora" → "Imprimindo" → "Enviado à impressora" in about 7 seconds, with the history.
+- The `mock-faulty` printer: the job ends in "Falhou — A impressora informou um erro."
 - "Cancelar impressão" while waiting: "Cancelado".
 - DevTools → device toolbar at 390 px: single column, no horizontal scroll.
