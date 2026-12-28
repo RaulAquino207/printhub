@@ -40,6 +40,8 @@ func allowOrigins(origins []string) func(http.Handler) http.Handler {
 			// Credentialed requests require the exact origin, never "*".
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Access-Control-Allow-Credentials", "true")
+			// Scripts cannot read this header cross-origin unless it is listed.
+			h.Set("Access-Control-Expose-Headers", "Retry-After")
 
 			if isPreflight(r) {
 				h.Add("Vary", "Access-Control-Request-Method")

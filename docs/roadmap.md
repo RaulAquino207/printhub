@@ -31,7 +31,7 @@ Commit messages below are suggestions; the actual history is in `git log`.
 |---|---|---|
 | 14 | Two Docker images (web, api) | Multi-stage builds; Next.js `standalone` output |
 | 15 | GitHub remote + GitHub Actions | Done (2026-12-28): [`ci.yml`](../.github/workflows/ci.yml) runs the README **Test** command on every pull request |
-| 16 | Coolify services, Traefik routes, TLS, CoreDNS | Resolve the conflict between Coolify's proxy and the existing Traefik first; `*.homelab` needs an internal CA |
+| 16 | Coolify services, Traefik routes, TLS, CoreDNS | Resolve the conflict between Coolify's proxy and the existing Traefik first; `*.homelab` needs an internal CA. Behind the proxy every request comes from the proxy's address, so the login limit would be shared by everyone: the API must learn the real client address, from the trusted proxy only |
 
 ## Future (not planned yet)
 

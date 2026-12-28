@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/RaulAquino207/printhub/apps/api/internal/auth"
@@ -107,12 +110,21 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	release, wait := s.loginLimiter.Reserve(clientHost(r))
+	if release == nil {
+		s.logger.Warn("login refused: too many wrong passwords")
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts", "too many wrong passwords, try again later")
+		return
+	}
+
 	token, user, err := s.auth.Login(r.Context(), req.Username, req.Password)
 	if errors.Is(err, auth.ErrInvalidCredentials) {
 		s.logger.Warn("failed login")
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		return
 	}
+	release()
 	if err != nil {
 		s.logger.Error("login", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "could not sign in")
@@ -121,6 +133,17 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 
 	s.logger.Info("login")
 	s.writeNewSession(w, http.StatusOK, token, user)
+}
+
+// clientHost is the address the request came from, without the port, which
+// changes on every connection. Forwarding headers are ignored: anyone can send
+// them, so they would let a client escape the login limit.
+func clientHost(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 // writeNewSession hands the session token to the browser and answers who signed in.

@@ -24,6 +24,7 @@ A small handwritten middleware in the API (`apps/api/internal/httpapi/cors.go`) 
 - Origins come from `PRINTHUB_CORS_ALLOWED_ORIGINS` (default `http://localhost:3000`); the API refuses to start with `*`.
 - Allowed origin → echo the exact origin + `Access-Control-Allow-Credentials: true`.
 - Preflight from an allowed origin → `204` with the allowed methods (`GET, POST`) and headers (`Content-Type, X-Requested-With`), cached by the browser for 10 minutes (`Access-Control-Max-Age: 600`).
+- Responses to an allowed origin list `Retry-After` in `Access-Control-Expose-Headers`: without it, scripts cannot read that header cross-origin.
 - Any other origin → no CORS headers at all, so the browser blocks the page from reading the response.
 
 On the web side, every call goes through `apiFetch` (`apps/web/lib/api.ts`), which sends `credentials: "include"` so the session cookie travels with it.
