@@ -188,3 +188,11 @@
   --color-warning: var(--warning);
   --color-info: var(--info);
 }
+
+@layer base {
+  /* Tailwind 4 keeps the browser's arrow on buttons. In the base layer so that
+   * utilities such as cursor-wait still win. */
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
