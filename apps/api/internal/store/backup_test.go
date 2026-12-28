@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -57,6 +59,35 @@ func writeFile(t *testing.T, content []byte) string {
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return path
+}
+
+// writeChangedSchema creates a database at the current version from migrations
+// in which old is replaced by changed.
+func writeChangedSchema(t *testing.T, old, changed string) string {
+	t.Helper()
+	names, err := fs.Glob(migrationFiles, "migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrations, replaced := fstest.MapFS{}, 0
+	for _, name := range names {
+		sql, err := migrationFiles.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replaced += strings.Count(string(sql), old)
+		migrations[filepath.Base(name)] = &fstest.MapFile{Data: []byte(strings.ReplaceAll(string(sql), old, changed))}
+	}
+	if replaced != 1 {
+		t.Fatalf("%q is in the migrations %d times, want 1", old, replaced)
+	}
+	path := filepath.Join(t.TempDir(), "changed.db")
+	db := openRawDB(t, path)
+	if err := migrate(context.Background(), db, migrations); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
 	return path
 }
 
@@ -177,6 +208,19 @@ func TestRestoreRefusesBadBackups(t *testing.T) {
 		files[statement] = writeFile(t, good)
 		execSQL(t, files[statement], statement)
 	}
+	// Same names, but another type, constraint, reference or extra object.
+	for _, change := range [][2]string{
+		{"created_at TEXT    NOT NULL, -- RFC 3339, UTC\n    expires_at", "created_at INTEGER NOT NULL,\n    expires_at"},
+		{"UNIQUE COLLATE NOCASE", "UNIQUE"},
+		{"CHECK (duplex IN (0, 1))", "CHECK (duplex IN (0))"},
+		{"REFERENCES jobs (id) ON DELETE CASCADE", "REFERENCES jobs (id)"},
+		{"ON jobs (status)", "ON jobs (printer_id)"},
+		{"DEFAULT ''", "DEFAULT '?'"},
+	} {
+		files[change[1]] = writeChangedSchema(t, change[0], change[1])
+	}
+	files["trigger"] = writeFile(t, good)
+	execSQL(t, files["trigger"], `CREATE TRIGGER t AFTER INSERT ON users BEGIN DELETE FROM users; END`)
 	execSQL(t, files["another app"], `CREATE TABLE notes (id INTEGER)`)
 	execSQL(t, files["newer version"], `INSERT INTO schema_migrations VALUES (999, 'future', '')`)
 
@@ -241,6 +285,29 @@ func TestRestoreRefusesWhileTheDatabaseIsOpen(t *testing.T) {
 	}
 	if _, err := running.GetJob(ctx, "current"); err != nil {
 		t.Errorf("the open database lost its job: %v", err)
+	}
+}
+
+// The versions before the lock file open the database without taking the lock.
+func TestRestoreRefusesWhileAnOlderVersionRuns(t *testing.T) {
+	ctx := context.Background()
+	path := activeDB(t)
+	running, err := openMigrated(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer running.Close()
+	before := readFile(t, path)
+	folder := fileNames(t, filepath.Dir(path))
+
+	if _, err := Restore(ctx, writeBackup(t), path, restoredReason); !errors.Is(err, ErrInUse) {
+		t.Fatalf("err = %v, want ErrInUse", err)
+	}
+	if !bytes.Equal(before, readFile(t, path)) {
+		t.Error("the open database changed")
+	}
+	if got := fileNames(t, filepath.Dir(path)); !slices.Equal(got, folder) {
+		t.Errorf("files = %v, want %v", got, folder)
 	}
 }
 

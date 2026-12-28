@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // ErrInUse is returned when a restore finds the database open in a running API.
@@ -75,7 +78,15 @@ func Restore(ctx context.Context, backupPath, path, failReason string) (previous
 	if err := prepare(ctx, staged, failReason); err != nil {
 		return "", fmt.Errorf("prepare %s: %w", backupPath, err)
 	}
+	if err := closeWAL(ctx, staged); err != nil {
+		return "", fmt.Errorf("prepare %s: %w", backupPath, err)
+	}
 
+	// Versions older than the lock file do not take the lock, but SQLite sees
+	// them. Other errors mean a damaged database, which a restore must replace.
+	if err := closeWAL(ctx, path); errors.Is(err, ErrInUse) {
+		return "", err
+	}
 	previousDir, err = os.MkdirTemp(dir, "before-restore-*")
 	if err != nil {
 		return "", err
@@ -127,6 +138,23 @@ func checkHealth(ctx context.Context, db *sql.DB, size int64) error {
 	return db.QueryRowContext(ctx, `SELECT version FROM schema_migrations LIMIT 1`).Scan(&version)
 }
 
+// closeWAL moves the write-ahead log into the database file, so that the file
+// is complete on its own. SQLite refuses while anything else has it open.
+func closeWAL(ctx context.Context, path string) error {
+	db, err := openFile(path, url.Values{"mode": {"rw"}}) // do not create it
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	_, err = db.ExecContext(ctx, `PRAGMA journal_mode = DELETE`)
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY {
+		return ErrInUse
+	}
+	return err
+}
+
 // prepare migrates the staged database, checks its schema and fails its
 // unfinished jobs.
 func prepare(ctx context.Context, path, failReason string) error {
@@ -151,13 +179,12 @@ func prepare(ctx context.Context, path, failReason string) error {
 			return err
 		}
 	}
-	// Move the write-ahead log into the file, so it is complete on its own.
-	_, err = s.db.ExecContext(ctx, `PRAGMA journal_mode = DELETE`)
-	return err
+	return nil
 }
 
-// checkSchema compares the tables, indexes and columns with those of a new
-// database, created at emptyPath.
+// checkSchema compares every definition with those of a new database, created
+// at emptyPath. SQLite keeps their exact text, and migrations never change
+// once applied, so equal schemas have equal text.
 func (s *Store) checkSchema(ctx context.Context, emptyPath string) error {
 	empty, err := Open(ctx, emptyPath)
 	if err != nil {
@@ -166,9 +193,7 @@ func (s *Store) checkSchema(ctx context.Context, emptyPath string) error {
 	defer empty.Close()
 
 	const query = `SELECT group_concat(line, char(10)) FROM (
-		SELECT type || ' ' || name || ' ' || COALESCE(
-			(SELECT group_concat(c.name) FROM pragma_table_info(s.name) c), '') AS line
-		FROM sqlite_schema s ORDER BY line)`
+		SELECT name || ' ' || COALESCE(sql, '') AS line FROM sqlite_schema ORDER BY line)`
 	var got, want string
 	if err := s.db.QueryRowContext(ctx, query).Scan(&got); err != nil {
 		return err
