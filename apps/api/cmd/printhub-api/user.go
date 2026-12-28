@@ -16,23 +16,10 @@ import (
 	"github.com/RaulAquino207/printhub/apps/api/internal/store"
 )
 
-const usage = `usage:
-  printhub-api                     run the API server
-  printhub-api user add <username> create a user (password from the terminal or stdin)`
-
-// runCommand handles the command-line subcommands. There is no sign-up
-// screen: users are created by whoever runs the server.
-func runCommand(args []string, stdin io.Reader, stdout io.Writer) error {
-	if len(args) != 3 || args[0] != "user" || args[1] != "add" {
-		return errors.New(usage)
-	}
-	username := args[2]
-
-	cfg, err := loadConfig()
-	if err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	if err := os.MkdirAll(cfg.dataDir, 0o700); err != nil {
+// addUser creates a user. There is no sign-up screen: users are created by
+// whoever runs the server.
+func addUser(ctx context.Context, dbPath, username string, stdin io.Reader, stdout io.Writer) error {
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		return fmt.Errorf("data dir: %w", err)
 	}
 
@@ -41,8 +28,7 @@ func runCommand(args []string, stdin io.Reader, stdout io.Writer) error {
 		return err
 	}
 
-	ctx := context.Background()
-	db, err := store.Open(ctx, filepath.Join(cfg.dataDir, "printhub.db"))
+	db, err := store.Open(ctx, dbPath)
 	if err != nil {
 		return err
 	}

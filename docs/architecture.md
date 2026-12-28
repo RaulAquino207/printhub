@@ -40,6 +40,7 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | Sign-in, passwords and session length | `auth/auth.go` |
 | An API route or its JSON | `httpapi/router.go`, then the file of the subject |
 | A table or a query | `store/migrations/` (always a new file), then `store/<subject>.go` |
+| Backup and restore | `store/backup.go`, `../cmd/printhub-api/commands.go` |
 | The simulated printers | `printing/mock` |
 | How PrintHub talks to CUPS | `printing/cups` |
 | A setting (environment variable) | `../cmd/printhub-api/main.go` and the README |

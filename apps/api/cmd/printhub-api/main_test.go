@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -75,6 +76,39 @@ func TestUserAddCommand(t *testing.T) {
 	}
 	if err := runCommand([]string{"nope"}, strings.NewReader(""), &out); err == nil || !strings.Contains(err.Error(), "usage") {
 		t.Errorf("unknown command err = %v, want the usage text", err)
+	}
+}
+
+func TestBackupAndRestoreCommands(t *testing.T) {
+	t.Setenv("PRINTHUB_DATA_DIR", filepath.Join(t.TempDir(), "with space"))
+	file := filepath.Join(t.TempDir(), "my backup.db")
+	var out strings.Builder
+	run := func(args ...string) error {
+		return runCommand(args, strings.NewReader("correct horse\n"), &out)
+	}
+
+	if err := run("user", "add", "maria"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("backup", file); err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+	if err := run("user", "add", "ana"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("restore", file); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if !strings.Contains(out.String(), "your previous data is in ") {
+		t.Errorf("output = %q", out.String())
+	}
+
+	// The backup has maria and not ana.
+	if err := run("user", "add", "maria"); err == nil {
+		t.Error("the restore lost a user")
+	}
+	if err := run("user", "add", "ana"); err != nil {
+		t.Errorf("the restore kept newer data: %v", err)
 	}
 }
 
