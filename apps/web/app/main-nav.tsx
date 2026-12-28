@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 const items = [
   { href: "/", label: "Nova impressão" },
   { href: "/fila", label: "Fila de impressão" },
+  { href: "/impressoras", label: "Impressoras" },
 ]
 
 export function MainNav({ className }: { className?: string }) {
@@ -19,7 +20,10 @@ export function MainNav({ className }: { className?: string }) {
   if (session.status !== "authenticated") return null
 
   return (
-    <nav aria-label="Principal" className={cn("-mb-px flex gap-6", className)}>
+    <nav
+      aria-label="Principal"
+      className={cn("-mb-px flex flex-wrap gap-x-6", className)}
+    >
       {items.map((item) => {
         const active = pathname === item.href
 

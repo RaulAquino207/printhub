@@ -45,6 +45,30 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
   return res
 }
 
+/** After this, a silent API is an error the visitor can act on. */
+const TIMEOUT_MS = 10_000
+
+/** Sends and receives JSON; throws ApiError when the API refuses. */
+export async function requestJson<T>(
+  path: string,
+  {
+    method,
+    body,
+    signal,
+  }: { method?: string; body?: unknown; signal?: AbortSignal } = {}
+): Promise<T> {
+  const timeout = AbortSignal.timeout(TIMEOUT_MS)
+  const res = await apiFetch(path, {
+    method,
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  })
+  if (!res.ok) throw await toApiError(res)
+  // 204 has no body.
+  return res.status === 204 ? (undefined as T) : res.json()
+}
+
 export type FieldError = { field: string; reason: string }
 
 /** An error answered by the API, or a network failure (status 0). */

@@ -1,6 +1,7 @@
 "use client"
 
-import { CircleAlert, CircleCheck, CircleHelp, Printer } from "lucide-react"
+import Link from "next/link"
+import { CircleAlert, Printer } from "lucide-react"
 
 import { EmptyState } from "@/components/empty-state"
 import { PrinterImage } from "@/features/printers/printer-image"
@@ -9,12 +10,12 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Skeleton } from "@/components/ui/skeleton"
-import type { usePrinters } from "@/features/printers/use-printers"
+import { PrinterStatusLabel } from "@/features/printers/printer-status"
 import {
   describeCapabilities,
   type Printer as PrinterData,
-  type PrinterStatus,
 } from "@/features/printers/printers"
+import type { Load } from "@/hooks/use-load"
 import { cn } from "@/lib/utils"
 
 const HEADING_ID = "printer-picker-heading"
@@ -27,7 +28,7 @@ export function PrinterPicker({
   onValueChange,
   error,
 }: {
-  printers: ReturnType<typeof usePrinters>
+  printers: Load<PrinterData[]>
   value?: string
   onValueChange: (id: string) => void
   error?: string
@@ -58,21 +59,35 @@ export function PrinterPicker({
         </Alert>
       )}
 
-      {printers.status === "success" &&
-        (printers.printers.length === 0 ? (
+      {printers.status === "success" && printers.data.length === 0 && (
+        <div className="flex flex-col items-center gap-4">
           <EmptyState
             icon={Printer}
-            title="Nenhuma impressora disponível"
-            description="As impressoras aparecerão aqui quando estiverem configuradas."
+            title="Nenhuma impressora cadastrada"
+            description="Cadastre uma impressora para começar."
           />
-        ) : (
+          <PrintersLink>Cadastrar impressora</PrintersLink>
+        </div>
+      )}
+
+      {printers.status === "success" && printers.data.length > 0 && (
+        <>
           <PrinterList
-            printers={printers.printers}
+            printers={printers.data}
             value={value}
             onValueChange={onValueChange}
             invalid={Boolean(error)}
           />
-        ))}
+          {!printers.data.some((p) => p.status === "online") && (
+            <div className="flex flex-col items-start gap-3">
+              <p className="text-sm text-muted-foreground">
+                Nenhuma impressora está pronta para imprimir.
+              </p>
+              <PrintersLink>Gerenciar impressoras</PrintersLink>
+            </div>
+          )}
+        </>
+      )}
 
       {error && (
         <p id={ERROR_ID} role="alert" className="text-sm text-destructive">
@@ -80,6 +95,20 @@ export function PrinterPicker({
         </p>
       )}
     </section>
+  )
+}
+
+/** Leads to the title of the printers page, so the focus goes there too. */
+function PrintersLink({ children }: { children: string }) {
+  return (
+    <Button
+      variant="outline"
+      nativeButton={false}
+      render={<Link href="/impressoras#impressoras" />}
+      className="h-11 md:h-9"
+    >
+      {children}
+    </Button>
   )
 }
 
@@ -120,11 +149,8 @@ function PrinterList({
               disabled={unavailable}
               className="mt-0.5 border-muted-foreground data-disabled:opacity-50"
             />
-            <PrinterImage
-              printerId={printer.id}
-              className={cn(unavailable && "opacity-50")}
-            />
-            <div className="flex min-w-0 flex-col gap-1">
+            <PrinterImage />
+            <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium text-foreground">
                   {printer.name}
@@ -132,9 +158,11 @@ function PrinterList({
                 <PrinterStatusLabel status={printer.status} />
                 {printer.simulated && <Badge variant="outline">Simulada</Badge>}
               </div>
-              <span className="text-sm text-muted-foreground">
-                {printer.model}
-              </span>
+              {printer.model && (
+                <span className="text-sm text-muted-foreground">
+                  {printer.model}
+                </span>
+              )}
               <span className="text-sm">
                 {describeCapabilities(printer.capabilities)}
               </span>
@@ -143,33 +171,6 @@ function PrinterList({
         )
       })}
     </RadioGroup>
-  )
-}
-
-const statusDisplay = {
-  online: { label: "Online", icon: CircleCheck, className: "text-success" },
-  offline: {
-    label: "Offline",
-    icon: CircleAlert,
-    className: "text-destructive",
-  },
-  unknown: {
-    label: "Status desconhecido",
-    icon: CircleHelp,
-    className: "text-warning",
-  },
-} satisfies Record<PrinterStatus, unknown>
-
-function PrinterStatusLabel({ status }: { status: PrinterStatus }) {
-  const { label, icon: Icon, className } = statusDisplay[status]
-
-  return (
-    <span
-      className={cn("flex items-center gap-1 text-xs font-medium", className)}
-    >
-      <Icon aria-hidden className="size-3.5" />
-      {label}
-    </span>
   )
 }
 

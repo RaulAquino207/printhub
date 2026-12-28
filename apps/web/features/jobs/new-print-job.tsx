@@ -17,7 +17,8 @@ import { PrinterPicker } from "@/features/printers/printer-picker"
 import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Progress, ProgressLabel } from "@/components/ui/progress"
-import { usePrinters } from "@/features/printers/use-printers"
+import { fetchPrinters } from "@/features/printers/printers"
+import { useLoad } from "@/hooks/use-load"
 import { ApiError } from "@/lib/api"
 import {
   createJob,
@@ -41,7 +42,6 @@ function without(errors: Errors, field: string): Errors {
 
 function validate(
   file: File | null,
-  printerId: string | undefined,
   options: PrintOptions | null,
   maxCopies: number,
   pageCount: number | null
@@ -54,7 +54,6 @@ function validate(
   } else if (file.size > MAX_UPLOAD_BYTES) {
     errors.file = `O arquivo tem ${formatBytes(file.size)}; o limite é ${formatBytes(MAX_UPLOAD_BYTES)}.`
   }
-  if (!printerId) errors.printerId = fieldMessage("printerId", "required")
   if (options) {
     if (!(options.copies >= 1 && options.copies <= maxCopies)) {
       errors.copies = `Escolha entre 1 e ${maxCopies} cópias.`
@@ -96,7 +95,7 @@ function summarize(options: PrintOptions, kind: DocumentKind | null) {
  * everything again.
  */
 export function NewPrintJob() {
-  const printers = usePrinters()
+  const printers = useLoad(fetchPrinters)
   const [file, setFile] = useState<File | null>(null)
   const [chosenPrinterId, setChosenPrinterId] = useState<string>()
   // null means "the defaults of the selected printer".
@@ -113,7 +112,7 @@ export function NewPrintJob() {
 
   const available =
     printers.status === "success"
-      ? printers.printers.filter((p) => p.status === "online")
+      ? printers.data.filter((p) => p.status === "online")
       : []
   // Until the user chooses, preselect the first printer that can print now.
   const printerId = chosenPrinterId ?? available[0]?.id
@@ -143,7 +142,6 @@ export function NewPrintJob() {
 
     const found = validate(
       file,
-      printer?.id,
       effectiveOptions,
       printer?.capabilities.maxCopies ?? 1,
       pageCount
@@ -183,6 +181,13 @@ export function NewPrintJob() {
             err.fields.map((f) => [f.field, fieldMessage(f.field, f.reason)])
           )
         )
+        if (err.fields.some((f) => f.field === "printerId")) {
+          // The list is out of date. Keeping this one as the choice stops the
+          // reload from preselecting another printer.
+          setChosenPrinterId(printer.id)
+          setOptions(null)
+          printers.refresh()
+        }
       } else if (err instanceof ApiError && err.code === "file_too_large") {
         setErrors({
           file: `O arquivo excede o limite de ${formatBytes(MAX_UPLOAD_BYTES)}.`,
@@ -235,7 +240,7 @@ export function NewPrintJob() {
       <aside className="flex flex-col gap-6 lg:sticky lg:top-6 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:self-start lg:rounded-xl lg:border lg:bg-card lg:p-6">
         <PrinterPicker
           printers={printers}
-          value={printerId}
+          value={printer?.id}
           onValueChange={choosePrinter}
           error={errors.printerId}
         />
@@ -264,7 +269,7 @@ export function NewPrintJob() {
             type="submit"
             size="lg"
             className="h-11 w-full"
-            disabled={submitting || printers.status !== "success"}
+            disabled={submitting || !printer}
           >
             {converting
               ? "Preparando imagem…"
