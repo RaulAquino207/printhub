@@ -1,4 +1,4 @@
-import type { Queue, ServerAnswer } from "@/features/printers/print-server"
+import type { ServerAnswer } from "@/features/printers/print-server"
 import type { Printer } from "@/features/printers/printers"
 import type { Loaded } from "@/hooks/use-load"
 import { ApiError } from "@/lib/api"
@@ -108,53 +108,6 @@ export function statusHint({ status, queueName }: Printer) {
       return `A fila ${queueName} sumiu do servidor. O vínculo foi mantido.`
     case "server_unreachable":
       return "Confira o endereço e se o servidor está ligado."
-  }
-}
-
-export type QueueChoices = {
-  /** The queue the edited printer is linked to. */
-  current?: { name: string; model?: string }
-  free: Queue[]
-  /** Linked to other printers. */
-  taken: Queue[]
-}
-
-/** Splits the queues by who can choose them; `printer` is being edited. */
-export function queueChoices(
-  queues: Queue[],
-  printer?: Pick<Printer, "id" | "queueName">,
-  /** The queue the API last refused for this printer, as already linked. */
-  refused?: string
-): QueueChoices {
-  const own = queues.find((q) => printer && q.linkedPrinterId === printer.id)
-  const taken = queues.filter((q) => q.linkedPrinterId !== null && q !== own)
-  // The link stays a choice when the server does not list the queue.
-  const name = printer?.queueName
-  const lost = name === refused || taken.some((q) => q.name === name)
-  const current =
-    name && (own || !lost) ? { name, model: own?.model } : undefined
-  return {
-    current,
-    free: queues.filter(
-      (q) => q.linkedPrinterId === null && q.name !== current?.name
-    ),
-    taken,
-  }
-}
-
-/** The same queues after the API said that `name` belongs to a printer. */
-export function withTakenQueue(answer: ServerAnswer, name: string) {
-  return {
-    ...answer,
-    queues: answer.queues.map((q) =>
-      q.name === name
-        ? {
-            ...q,
-            linkedPrinterId: "unknown",
-            linkedPrinterName: "outra impressora",
-          }
-        : q
-    ),
   }
 }
 

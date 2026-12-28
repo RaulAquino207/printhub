@@ -3,11 +3,9 @@ import { describe, expect, it } from "vitest"
 import {
   describeAnswer,
   explainFailure,
-  queueChoices,
   queuesNotice,
   QUEUE_TAKEN,
   statusHint,
-  withTakenQueue,
 } from "@/features/printers/messages"
 import type { Queue, ServerAnswer } from "@/features/printers/print-server"
 import type { Printer } from "@/features/printers/printers"
@@ -88,72 +86,6 @@ it.each([
   ],
 ])("describes a connection test (%#)", (result, text) => {
   expect(describeAnswer(result)).toBe(text)
-})
-
-describe("queueChoices", () => {
-  const mine = queue("mine", "1")
-  const other = queue("other", "2")
-  const free = queue("free")
-  const printer = { id: "1", queueName: "mine" }
-
-  it("separates the current queue, the free ones and the taken ones", () => {
-    expect(queueChoices([mine, other, free], printer)).toEqual({
-      current: { name: "mine", model: "" },
-      free: [free],
-      taken: [other],
-    })
-  })
-
-  it("has no current queue when registering", () => {
-    expect(queueChoices([mine, other, free])).toEqual({
-      free: [free],
-      taken: [mine, other],
-    })
-  })
-
-  it("keeps the link the server does not list", () => {
-    expect(queueChoices([], printer).current).toEqual({ name: "mine" })
-  })
-
-  it("does not offer a refused queue until a new list has it free", () => {
-    const old = withTakenQueue(answer(free, other), "free")
-    expect(queueChoices(old.queues, undefined, "free")).toEqual({
-      free: [],
-      taken: [
-        {
-          ...free,
-          linkedPrinterId: "unknown",
-          linkedPrinterName: "outra impressora",
-        },
-        other,
-      ],
-    })
-    expect(queueChoices([free], undefined, "free").free).toEqual([free])
-  })
-
-  it("does not offer the current queue after it was refused", () => {
-    const { queues } = withTakenQueue(answer(mine), "mine")
-    expect(queueChoices(queues, printer, "mine").current).toBeUndefined()
-    expect(queueChoices([], printer, "mine").current).toBeUndefined()
-    expect(queueChoices([mine], printer, "mine").current).toBeDefined()
-  })
-
-  it("does not offer the current queue when a new list has it taken", () => {
-    const lost = queue("mine", "2")
-    expect(queueChoices([lost, free], printer)).toEqual({
-      free: [free],
-      taken: [lost],
-    })
-  })
-
-  it("offers a queue once", () => {
-    const unlinked = queue("mine")
-    expect(queueChoices([unlinked], printer).free).toEqual([])
-    expect(queueChoices([unlinked], printer, "mine")).toEqual({
-      free: [unlinked],
-      taken: [],
-    })
-  })
 })
 
 describe("queuesNotice", () => {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { CircleAlert } from "lucide-react"
 
 import { Alert, AlertTitle } from "@/components/ui/alert"
@@ -32,10 +32,8 @@ import {
 import {
   explainFailure,
   NO_FAILURE,
-  queueChoices,
   queuesNotice,
   QUEUE_TAKEN,
-  withTakenQueue,
 } from "@/features/printers/messages"
 import { fetchQueues, type Queue } from "@/features/printers/print-server"
 import {
@@ -43,10 +41,14 @@ import {
   updatePrinter,
   type Printer,
 } from "@/features/printers/printers"
+import {
+  NO_QUEUE,
+  queueChoice,
+  sameQueue,
+  type QueueList,
+  type RefusedQueue,
+} from "@/features/printers/queue-choice"
 import { knownData, useLoad, useRetryWithFocus } from "@/hooks/use-load"
-
-/** The select needs a value for "no queue"; a queue name is never empty. */
-const NO_QUEUE = ""
 
 type FormProps = {
   /** None when registering a new one. */
@@ -109,14 +111,22 @@ function PrinterForm({
   saving: boolean
   onSavingChange: (saving: boolean) => void
 }) {
-  const queues = useLoad(fetchQueues)
+  const loads = useRef(0)
+  const loadQueues = useCallback(
+    async (signal: AbortSignal): Promise<QueueList> => {
+      const load = ++loads.current
+      return { ...(await fetchQueues(signal)), load }
+    },
+    []
+  )
+  const queues = useLoad(loadQueues)
   const [name, setName] = useState(printer?.name ?? "")
   const [nameEdited, setNameEdited] = useState(printer !== undefined)
-  // null: the chosen queue was taken, and another choice is needed.
-  const [queueName, setQueueName] = useState<string | null>(
+  // null after the API refused the choice: another one is needed.
+  const [selected, setSelected] = useState<string | null>(
     printer?.queueName ?? NO_QUEUE
   )
-  const [refusedQueue, setRefusedQueue] = useState<string>()
+  const [refused, setRefused] = useState<RefusedQueue[]>([])
   const [failure, setFailure] = useState(NO_FAILURE)
   const nameRef = useRef<HTMLInputElement>(null)
   const queueRef = useRef<HTMLButtonElement>(null)
@@ -131,23 +141,15 @@ function PrinterForm({
   )
 
   const errors = failure.fields
-  const { current, free, taken } = queueChoices(
-    knownData(queues)?.queues ?? [],
+  const { value, current, free, taken, unlisted } = queueChoice({
+    list: knownData(queues),
     printer,
-    refusedQueue
-  )
-  // A new list may say that the chosen queue was taken meanwhile. While saving,
-  // the printer it was linked to can be this one.
-  const lostQueue = !saving && taken.some((queue) => queue.name === queueName)
-  const choice = lostQueue ? null : queueName
-  const queueError = errors.queueName ?? (lostQueue ? QUEUE_TAKEN : undefined)
-  // The option of the last choice stays when it is no longer a free queue:
-  // without it the select goes back to its first value by itself.
-  const lastChoice = queueName ?? refusedQueue
-  const unlisted =
-    lastChoice &&
-    lastChoice !== current?.name &&
-    !free.some((queue) => queue.name === lastChoice)
+    selected,
+    refused,
+    saving,
+  })
+  const queueError =
+    errors.queueName ?? (value === null ? QUEUE_TAKEN : undefined)
   const progress = printer ? "Salvando alterações…" : "Cadastrando impressora…"
 
   useEffect(() => {
@@ -157,21 +159,22 @@ function PrinterForm({
   }, [failure])
 
   function chooseQueue(value: string | null) {
-    setQueueName(value)
+    if (value === null) return // The type allows it; no option has it.
+    setSelected(value)
     setFailure(NO_FAILURE)
-    if (!nameEdited) setName(value ?? "")
+    if (!nameEdited) setName(value)
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (saving) return
-    if (choice === null) {
+    if (value === null) {
       setFailure({ fields: { queueName: QUEUE_TAKEN } })
       return
     }
     setFailure(NO_FAILURE)
     onSavingChange(true)
-    const input = { name, queueName: choice || null }
+    const input = { name, queueName: value || null }
     try {
       onSaved(
         await (printer
@@ -185,10 +188,8 @@ function PrinterForm({
       )
       setFailure(failure)
       if (failure.fields.queueName === QUEUE_TAKEN) {
-        setQueueName(null)
-        // Not a choice anymore, even if the new list does not arrive.
-        setRefusedQueue(choice)
-        queues.update((answer) => answer && withTakenQueue(answer, choice))
+        setSelected(null)
+        setRefused([...refused, { name: value, load: loads.current }])
         queues.refresh()
       }
       if (failure.alert) onUncertain()
@@ -239,7 +240,8 @@ function PrinterForm({
               Fila do servidor (opcional)
             </FieldLabel>
             <Select
-              value={choice}
+              value={value}
+              isItemEqualToValue={sameQueue}
               onValueChange={chooseQueue}
               readOnly={saving}
             >
@@ -273,11 +275,8 @@ function PrinterForm({
                   </SelectItem>
                 )}
                 {unlisted && (
-                  <SelectItem
-                    value={lastChoice}
-                    disabled={lostQueue || lastChoice === refusedQueue}
-                  >
-                    <QueueLabel name={lastChoice} />
+                  <SelectItem value={unlisted} disabled={value === null}>
+                    <QueueLabel name={unlisted} />
                   </SelectItem>
                 )}
                 {free.length > 0 && (
