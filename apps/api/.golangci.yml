@@ -1,0 +1,26 @@
+# Import rules of the API (docs/adr/0004-architecture-import-checks.md).
+version: "2"
+linters:
+  default: none
+  enable: [depguard]
+  settings:
+    depguard:
+      rules:
+        subjects:
+          files:
+            - "${config-path}/internal/**"
+            - "!${config-path}/internal/httpapi/**"
+            - "!${config-path}/internal/store/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/RaulAquino207/printhub/apps/api/internal/httpapi
+              desc: a subject does not know HTTP
+            - pkg: github.com/RaulAquino207/printhub/apps/api/internal/store
+              desc: declare a small interface instead
+        sql:
+          files:
+            - "$all"
+            - "!${config-path}/internal/store/**"
+          deny:
+            - pkg: database/sql
+              desc: SQL lives in internal/store
