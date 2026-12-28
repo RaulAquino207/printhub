@@ -10,11 +10,13 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ApiError } from "@/lib/api"
 import { login } from "@/features/auth/auth"
+import { PasswordInput } from "@/features/auth/password-input"
 
 export function SignInForm() {
   const session = useSession()
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
+  const [passwordVisible, setPasswordVisible] = useState(false)
   const [error, setError] = useState<string>()
   const [submitting, setSubmitting] = useState(false)
 
@@ -54,6 +56,7 @@ export function SignInForm() {
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
+            className="h-11 md:h-9"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             disabled={submitting}
@@ -61,10 +64,13 @@ export function SignInForm() {
         </Field>
         <Field>
           <FieldLabel htmlFor="password">Senha</FieldLabel>
-          <Input
+          <PasswordInput
             id="password"
-            type="password"
+            label="senha"
+            visible={passwordVisible}
+            onVisibleChange={setPasswordVisible}
             autoComplete="current-password"
+            className="h-11 md:h-9"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={submitting}

@@ -174,6 +174,7 @@ export function FirstAccessForm() {
                 {type === "password" ? (
                   <PasswordInput
                     {...input}
+                    label="senhas"
                     visible={passwordsVisible}
                     onVisibleChange={setPasswordsVisible}
                   />
