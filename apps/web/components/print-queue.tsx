@@ -12,7 +12,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { usePrintQueue } from "@/hooks/use-print-queue"
-import { ApiError, cancelJob, isCancellable, type Job } from "@/lib/jobs"
+import { ApiError } from "@/lib/api"
+import { cancelJob, isCancellable, type Job } from "@/lib/jobs"
 import { failureMessage, formatBytes, formatWhen } from "@/lib/messages"
 
 export function PrintQueue() {

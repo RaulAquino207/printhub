@@ -18,8 +18,8 @@ import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Progress, ProgressLabel } from "@/components/ui/progress"
 import { usePrinters } from "@/hooks/use-printers"
+import { ApiError } from "@/lib/api"
 import {
-  ApiError,
   createJob,
   MAX_UPLOAD_BYTES,
   type Job,

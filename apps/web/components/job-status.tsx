@@ -8,8 +8,8 @@ import { PrinterImage } from "@/components/printer-image"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { usePageVisible } from "@/hooks/use-page-visible"
+import { ApiError } from "@/lib/api"
 import {
-  ApiError,
   cancelJob,
   fetchJob,
   isCancellable,

@@ -44,3 +44,25 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
   }
   return res
 }
+
+export type FieldError = { field: string; reason: string }
+
+/** An error answered by the API, or a network failure (status 0). */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly fields: FieldError[] = []
+  ) {
+    super(`API error ${status}: ${code}`)
+  }
+}
+
+export async function toApiError(res: Response): Promise<ApiError> {
+  try {
+    const body = await res.json()
+    return new ApiError(res.status, body.error.code, body.error.fields)
+  } catch {
+    return new ApiError(res.status, "unknown_error")
+  }
+}

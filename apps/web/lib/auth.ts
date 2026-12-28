@@ -1,16 +1,6 @@
-import { apiFetch } from "@/lib/api"
-import { ApiError } from "@/lib/jobs"
+import { apiFetch, toApiError } from "@/lib/api"
 
 export type User = { username: string }
-
-async function toApiError(res: Response) {
-  try {
-    const body = await res.json()
-    return new ApiError(res.status, body.error.code)
-  } catch {
-    return new ApiError(res.status, "unknown_error")
-  }
-}
 
 /** The signed-in user; throws ApiError(401) without a valid session. */
 export async function fetchMe(): Promise<User> {

@@ -9,8 +9,8 @@ import { Alert, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { ApiError } from "@/lib/api"
 import { login, safeNext } from "@/lib/auth"
-import { ApiError } from "@/lib/jobs"
 
 export function SignInForm() {
   const session = useSession()
