@@ -3,14 +3,13 @@ module github.com/RaulAquino207/printhub/apps/api
 go 1.27.3
 
 require (
+	github.com/OpenPrinting/goipp v1.2.0
 	github.com/go-chi/chi/v5 v5.5.0
 	golang.org/x/crypto v0.58.0
-	golang.org/x/term v0.47.0
 	modernc.org/sqlite v1.61.0
 )
 
 require (
-	github.com/OpenPrinting/goipp v1.2.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect

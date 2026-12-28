@@ -1,22 +1,23 @@
 "use client"
 
-import { createContext, use, useCallback, useEffect, useState } from "react"
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { CircleAlert } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ApiError, UNAUTHENTICATED_EVENT } from "@/lib/api"
-import { fetchMe, logout, type User } from "@/features/auth/auth"
-
-export const SIGN_IN_PATH = "/entrar"
-
-type Session =
-  | { status: "loading" }
-  | { status: "authenticated"; user: User }
-  | { status: "anonymous" }
-  | { status: "error" } // the API could not be reached
+import { UNAUTHENTICATED_EVENT } from "@/lib/api"
+import { logout, type User } from "@/features/auth/auth"
+import { redirectFor } from "@/features/auth/routes"
+import { checkSession, type Session } from "@/features/auth/session"
 
 type SessionContextValue = Session & {
   signIn: (user: User) => void
@@ -34,9 +35,10 @@ export function useSession() {
 }
 
 /**
- * Knows who is signed in and keeps everyone else on the sign-in page. The
- * session cookie is HttpOnly and belongs to the API's host, so the web asks
- * the API (GET /auth/me) instead of reading it.
+ * Knows who is signed in and keeps everyone else on the sign-in page, or on the
+ * first access page while there is no account. The session cookie is HttpOnly
+ * and belongs to the API's host, so the web asks the API (GET /auth/me) instead
+ * of reading it.
  *
  * This guard is for navigation only; the API enforces access on every request.
  */
@@ -48,36 +50,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true
-    fetchMe()
-      .then((user) => active && setSession({ status: "authenticated", user }))
-      .catch((err) => {
-        if (!active) return
-        setSession(
-          err instanceof ApiError && err.status === 401
-            ? { status: "anonymous" }
-            : { status: "error" }
-        )
-      })
+    checkSession().then((session) => active && setSession(session))
     return () => {
       active = false
     }
   }, [attempt])
 
-  // Any API call answering 401 (e.g. an expired session) signs out here too.
   useEffect(() => {
-    const onUnauthenticated = () => setSession({ status: "anonymous" })
-    window.addEventListener(UNAUTHENTICATED_EVENT, onUnauthenticated)
-    return () =>
-      window.removeEventListener(UNAUTHENTICATED_EVENT, onUnauthenticated)
-  }, [])
-
-  const onSignInPage = pathname === SIGN_IN_PATH
-
-  useEffect(() => {
-    if (session.status === "anonymous" && !onSignInPage) {
-      router.replace(`${SIGN_IN_PATH}?next=${encodeURIComponent(pathname)}`)
-    }
-  }, [session.status, onSignInPage, pathname, router])
+    const { search } = window.location
+    const redirect = redirectFor(session.status, pathname, search)
+    if (redirect) router.replace(redirect)
+  }, [session.status, pathname, router])
 
   const signIn = useCallback(
     (user: User) => setSession({ status: "authenticated", user }),
@@ -92,6 +75,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setAttempt((n) => n + 1)
   }, [])
 
+  // Any API call answering 401 (e.g. an expired session) checks again: the
+  // account may have been reset too.
+  useEffect(() => {
+    window.addEventListener(UNAUTHENTICATED_EVENT, retry)
+    return () => window.removeEventListener(UNAUTHENTICATED_EVENT, retry)
+  }, [retry])
+
   return (
     <SessionContext value={{ ...session, signIn, signOut, retry }}>
       {children}
@@ -100,42 +90,46 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Shows its children only to signed-in users (and always on the sign-in
- * page); otherwise a loading placeholder or a connection error.
+ * Shows a page only to those who can use it; otherwise a connection error or a
+ * placeholder, while the session is checked or the visitor is redirected.
  */
 export function SessionGate({ children }: { children: React.ReactNode }) {
   const session = useSession()
-  const onSignInPage = usePathname() === SIGN_IN_PATH
+  const redirect = redirectFor(session.status, usePathname())
 
-  let content: React.ReactNode
-  if (onSignInPage || session.status === "authenticated") {
-    content = children
-  } else if (session.status === "error") {
-    content = (
-      <Alert variant="destructive" className="max-w-2xl">
-        <CircleAlert aria-hidden />
-        <AlertTitle>Não foi possível verificar a sessão.</AlertTitle>
-        <AlertDescription>
-          <p>Verifique se a API está em execução e tente novamente.</p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-foreground"
-            onClick={session.retry}
-          >
-            Tentar novamente
-          </Button>
-        </AlertDescription>
-      </Alert>
-    )
-  } else {
-    content = (
+  if (session.status === "error") return <SessionError />
+  if (session.status === "loading" || redirect) {
+    return (
       <div aria-busy aria-label="Carregando" className="flex flex-col gap-3">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-4 w-96 max-w-full" />
       </div>
     )
   }
+  return children
+}
 
-  return content
+/** Takes the focus, so the keyboard and screen readers start at the problem. */
+function SessionError() {
+  const session = useSession()
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => ref.current?.focus(), [])
+
+  return (
+    <Alert ref={ref} tabIndex={-1} variant="destructive" className="max-w-2xl">
+      <CircleAlert aria-hidden />
+      <AlertTitle>Não foi possível verificar a sessão.</AlertTitle>
+      <AlertDescription>
+        <p>Verifique se a API está em execução e tente novamente.</p>
+        <Button
+          variant="outline"
+          size="sm"
+          className="text-foreground"
+          onClick={session.retry}
+        >
+          Tentar novamente
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
 }

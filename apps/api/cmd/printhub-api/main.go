@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -135,7 +136,7 @@ func envOr(key, fallback string) string {
 
 func main() {
 	if len(os.Args) > 1 {
-		if err := runCommand(os.Args[1:], os.Stdin, os.Stdout); err != nil {
+		if err := runCommand(os.Args[1:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -150,13 +151,15 @@ func main() {
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
 
-	if err := run(logger); err != nil {
+	if err := run(logger, os.Stdout); err != nil {
 		logger.Error("api stopped with error", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(logger *slog.Logger) error {
+// run is the API until it is told to stop. out gets what must be seen at any
+// log level.
+func run(logger *slog.Logger, out io.Writer) error {
 	cfg, err := loadConfig()
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
@@ -183,6 +186,13 @@ func run(logger *slog.Logger) error {
 		return err
 	} else if n > 0 {
 		logger.Info("removed expired sessions", "count", n)
+	}
+	setupCode, err := sessions.InitFirstAccess(ctx)
+	if err != nil {
+		return err
+	}
+	if setupCode != "" {
+		fmt.Fprintf(out, "no account yet: create it in the web app with setup_code=%s\n", setupCode)
 	}
 
 	documents, err := document.NewStorage(filepath.Join(cfg.dataDir, "documents"), cfg.maxUploadBytes)

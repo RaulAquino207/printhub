@@ -31,19 +31,20 @@ Tailscale limits who can *reach* PrintHub, but every device on the tailnet (and 
 | Piece | Choice |
 |---|---|
 | Users | `users` table; usernames `[a-z0-9._-]{3,32}`, case-insensitive; passwords 8–72 bytes, bcrypt cost 10 |
-| Creating users | `printhub-api user add <username>` on the server (no sign-up screen); password typed without echo or piped through stdin |
+| First access | with no account, the API logs a random code when it starts; `/primeiro-acesso` creates the only account with it, once. The code lives only in memory, so each start makes a new one |
+| Forgotten password | `printhub-api reset-account` deletes the account and its sessions; first access opens again at the next start |
 | Sessions | `crypto/rand.Text()` token (~130 bits); `sessions` table stores its SHA-256; 30 days; expired rows deleted at startup |
 | Cookie | `printhub_session`, `HttpOnly`, `SameSite=Lax`, `Path=/`, host-only, `Secure` when `PRINTHUB_COOKIE_SECURE=true` |
-| Endpoints | `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` |
-| Protection | every `/api/v1` route except login requires a session (`401 unauthenticated`); `/healthz` stays public |
+| Endpoints | `GET` and `POST /api/v1/auth/setup`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` |
+| Protection | every `/api/v1` route except login and setup requires a session (`401 unauthenticated`); `/healthz` stays public |
 | CSRF | every non-GET `/api/v1` request needs an allowed `Origin` **and** `X-Requested-With` (`403 csrf_rejected`) |
 | Attribution | each job stores the username that created it |
 
-**Web** (`features/auth/session-provider.tsx`, `app/entrar`):
+**Web** (`features/auth/session-provider.tsx`, `app/entrar`, `app/primeiro-acesso`):
 
 - The cookie is `HttpOnly` and belongs to the API host, so the web cannot read it; it asks `GET /api/v1/auth/me` instead.
-- `SessionProvider` holds the session state and redirects signed-out visitors to `/entrar?next=<path>`; `SessionGate` renders pages only for signed-in users. This is navigation convenience — the API enforces access on every request.
-- Any `401` from the API (an expired session, a logout in another tab) fires an event that signs the app out.
+- `SessionProvider` holds the session state and redirects signed-out visitors to `/entrar?next=<path>`, or to `/primeiro-acesso` while there is no account; `SessionGate` renders pages only for signed-in users. This is navigation convenience — the API enforces access on every request.
+- Any `401` from the API (an expired session, a logout in another tab) fires an event that makes the app check the session again.
 - `apiFetch` adds `X-Requested-With` to every non-GET request; the upload's `XMLHttpRequest` does the same.
 
 ## 4. Example from our project
@@ -52,7 +53,9 @@ The middleware chain (`router.go`):
 
 ```go
 r.Route("/api/v1", func(r chi.Router) {
-	r.Use(checkCSRF(deps.CORSOrigins))   // all unsafe methods, login included
+	r.Use(checkCSRF(deps.CORSOrigins))   // all unsafe methods, login and setup included
+	r.Get("/auth/setup", s.setupStatus)
+	r.Post("/auth/setup", s.setup)
 	r.Post("/auth/login", s.login)
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireUser)             // 401 without a valid session
@@ -80,7 +83,7 @@ Using the API from a terminal now needs a session and, for changes, the CSRF hea
 
 ```bash
 H=(-H 'Origin: http://localhost:3000' -H 'X-Requested-With: PrintHub')
-curl -c jar.txt "${H[@]}" -X POST localhost:8080/api/v1/auth/login -d '{"username":"raul","password":"…"}'
+curl -c jar.txt "${H[@]}" -X POST localhost:8080/api/v1/auth/login -d '{"username":"maria","password":"…"}'
 curl -b jar.txt localhost:8080/api/v1/jobs
 curl -b jar.txt "${H[@]}" -X POST localhost:8080/api/v1/jobs/<id>/cancel
 ```
@@ -96,16 +99,16 @@ curl -b jar.txt "${H[@]}" -X POST localhost:8080/api/v1/jobs/<id>/cancel
 | argon2id instead of bcrypt | Memory-hard and the modern recommendation; bcrypt is simpler and adequate here |
 | `SameSite=Strict` | Also blocks the cookie on top-level navigations from other sites; no benefit for an API that is never navigated to |
 
-Known limitations: no login rate limiting (bcrypt's cost and the private network are the mitigation for now) and no user management beyond `user add`.
+Known limitations: no login rate limiting (bcrypt's cost and the private network are the mitigation for now) and a single account.
 
 ## 6. How to validate
 
 ```bash
-moon run api:test   # auth service with real SQLite, cookie flags, 401/403 cases, logout, CLI
-cd apps/api && go run ./cmd/printhub-api user add raul    # create your account
+moon run api:test   # auth service with real SQLite, first access, cookie flags, 401/403 cases, logout, CLI
 moon run api:dev web:dev
 ```
 
+- With an empty data directory, any page leads to `/primeiro-acesso`; the `setup_code` in the terminal creates the account and signs in. A second try answers `409 setup_closed`.
 - `http://localhost:3000/fila` → redirected to `/entrar?next=%2Ffila`; signing in returns to the queue.
 - DevTools → Application → Cookies → `http://localhost:8080`: `printhub_session` is `HttpOnly`, `SameSite=Lax`.
 - `sqlite3 apps/api/data/printhub.db 'SELECT token_hash FROM sessions'` shows 64-character hashes, never the cookie value.

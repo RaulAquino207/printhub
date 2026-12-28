@@ -37,7 +37,8 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | The job states and what can follow each one | `job/job.go` |
 | When jobs are sent, checked, cancelled or cleaned up | `worker/worker.go` |
 | How a PDF is checked and stored | `document/storage.go` |
-| Sign-in, passwords and session length | `auth/auth.go` |
+| Sign-in and session length | `auth/auth.go` |
+| First access, and the username and password rules | `auth/setup.go` |
 | An API route or its JSON | `httpapi/router.go`, then the file of the subject |
 | A table or a query | `store/migrations/` (always a new file), then `store/<subject>.go` |
 | Backup and restore | `store/backup.go`, `../cmd/printhub-api/commands.go` |
@@ -56,7 +57,7 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | Web | `apps/web` | Next.js App Router UI in pt-BR: new print job, print queue | Implemented: shell, API status, new print job flow (upload, options, live status, cancel), approximate document preview (pdf.js), JPG/PNG converted to PDF in the browser, print queue |
 | API | `apps/api` | Go + Chi HTTP API: printers, capabilities, uploads, jobs, auth | Implemented |
 | Database | SQLite file owned by the API (`PRINTHUB_DATA_DIR/printhub.db`) | Jobs and their history, users and sessions. Printers come from the provider, not from the database | Implemented |
-| Authentication | `apps/api/internal/auth` + `/api/v1/auth/*` | Users (created with `printhub-api user add`), bcrypt passwords, 30-day sessions in an HttpOnly cookie, CSRF checks | Implemented |
+| Authentication | `apps/api/internal/auth` + `/api/v1/auth/*` | One account, created in the web app with a code from the API log; bcrypt passwords, 30-day sessions in an HttpOnly cookie, CSRF checks | Implemented |
 | Job worker | `apps/api/internal/worker`, one goroutine in the API process | Moves jobs through their lifecycle, talks to the provider, recovers interrupted jobs, removes finished documents | Implemented |
 | Mock provider | `apps/api/internal/printing/mock` | Simulated printers, capabilities, success, failure, offline, cancellation | Implemented (Simulated): jobs take 2 s queued + 5 s printing; "Laser com defeito" always fails |
 | CUPS provider | `apps/api/internal/printing/cups` | IPP to a CUPS server: discovery, capabilities, Print-Job, job status, cancel | Implemented; tested against the development CUPS container (virtual queues), not against printers |
@@ -124,11 +125,13 @@ Implemented in `apps/api/internal/printer/options.go`: copies, color mode, paper
 | GET | `/api/v1/jobs` | List jobs, newest first: `?status=queued,printing` (comma-separated) and `?limit=` (default 50, max 200) — **Implemented** |
 | GET | `/api/v1/jobs/{id}` | Job details, status and history — **Implemented** |
 | POST | `/api/v1/jobs/{id}/cancel` | Cancel a job → `200`, `404`, or `409 job_not_cancellable` — **Implemented** |
+| GET | `/api/v1/auth/setup` | `{open}`: whether the first account can still be created — **Implemented** |
+| POST | `/api/v1/auth/setup` | JSON `{code, username, password}` → creates the only account and sets the session cookie; `409 setup_closed` when there is one — **Implemented** |
 | POST | `/api/v1/auth/login` | JSON `{username, password}` → sets the session cookie — **Implemented** |
 | POST | `/api/v1/auth/logout` | Ends the session and deletes the cookie — **Implemented** |
 | GET | `/api/v1/auth/me` | The signed-in user — **Implemented** |
 
-Every `/api/v1` route except login requires a session (`401 unauthenticated`), and every non-GET request needs an allowed `Origin` plus `X-Requested-With` (`403 csrf_rejected`). `/healthz` is public. Details: [sessions-and-csrf.md](learning/http/sessions-and-csrf.md). Job status is fetched by polling.
+Every `/api/v1` route except login and setup requires a session (`401 unauthenticated`), and every non-GET request needs an allowed `Origin` plus `X-Requested-With` (`403 csrf_rejected`). `/healthz` is public. Details: [sessions-and-csrf.md](learning/http/sessions-and-csrf.md). Job status is fetched by polling.
 
 ### Conventions
 

@@ -73,6 +73,8 @@ func NewRouter(deps Dependencies) http.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(checkCSRF(deps.CORSOrigins))
 
+		r.Get("/auth/setup", s.setupStatus)
+		r.Post("/auth/setup", s.setup)
 		r.Post("/auth/login", s.login)
 
 		// Everything else requires a session.
