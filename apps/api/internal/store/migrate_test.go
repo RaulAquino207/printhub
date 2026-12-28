@@ -12,11 +12,11 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// openRawDB opens an empty database without running the real migrations, so
-// tests can apply their own.
-func openRawDB(t *testing.T) *sql.DB {
+// openRawDB opens a database without running the real migrations, so tests
+// can apply their own.
+func openRawDB(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "test.db"))
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func tableExists(t *testing.T, db *sql.DB, name string) bool {
 
 func TestMigrateAppliesInOrderOnlyOnce(t *testing.T) {
 	ctx := context.Background()
-	db := openRawDB(t)
+	db := openRawDB(t, filepath.Join(t.TempDir(), "test.db"))
 
 	// 0002 depends on 0001; the files are listed out of order on purpose.
 	fsys := fstest.MapFS{
@@ -87,7 +87,7 @@ func TestMigrateAppliesInOrderOnlyOnce(t *testing.T) {
 
 func TestMigrateFailureRollsBack(t *testing.T) {
 	ctx := context.Background()
-	db := openRawDB(t)
+	db := openRawDB(t, filepath.Join(t.TempDir(), "test.db"))
 
 	fsys := fstest.MapFS{
 		"0001_ok.sql": {Data: []byte(`CREATE TABLE a (id INTEGER)`)},
@@ -131,7 +131,7 @@ func TestMigrateRejectsInvalidSets(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := migrate(context.Background(), openRawDB(t), tt.fsys)
+			err := migrate(context.Background(), openRawDB(t, filepath.Join(t.TempDir(), "test.db")), tt.fsys)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("err = %v, want it to mention %q", err, tt.want)
 			}
@@ -141,7 +141,7 @@ func TestMigrateRejectsInvalidSets(t *testing.T) {
 
 func TestMigrateRejectsNewerDatabase(t *testing.T) {
 	ctx := context.Background()
-	db := openRawDB(t)
+	db := openRawDB(t, filepath.Join(t.TempDir(), "test.db"))
 	two := fstest.MapFS{
 		"0001_a.sql": {Data: []byte(`CREATE TABLE a (id INTEGER)`)},
 		"0002_b.sql": {Data: []byte(`CREATE TABLE b (id INTEGER)`)},

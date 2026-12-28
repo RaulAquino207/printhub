@@ -6,9 +6,32 @@ How to operate PrintHub. Run every command from the repository root.
 
 There is no production deploy yet (roadmap milestones 14 to 16): PrintHub runs on your computer, as shown under **Run** in the [README](../README.md#run). To get a new version, follow **Update** there.
 
-## Back up and restore
+## Back up
 
-There is no tested procedure yet.
+It works while the app is running:
+
+```bash
+mkdir -m 700 -p ~/printhub-backups
+(cd apps/api && go run ./cmd/printhub-api backup "$HOME/printhub-backups/printhub-$(date +%F-%H%M).db")
+```
+
+The file has the users, sessions and print history, so keep it private. It does not have the PDFs of waiting jobs.
+
+## Restore
+
+Stop the app (Ctrl+C), then use the name of your file:
+
+```bash
+(cd apps/api && go run ./cmd/printhub-api restore "$HOME/printhub-backups/printhub-2026-12-28-2130.db")
+```
+
+- A damaged file is refused and nothing changes.
+- Jobs that were not finished in the backup come back as failed (`interrupted`), so nothing old is printed. Check the paper before you send them again.
+- Your previous data is moved to `apps/api/data/before-restore-…`. Start the app, check it, then delete that folder.
+
+If you set `PRINTHUB_DATA_DIR`, set it for both commands too.
+
+Last tested restore: 2026-12-28, on Linux with the simulated printers.
 
 ## Logs
 
@@ -27,7 +50,7 @@ Every job line has a `job_id`, so you can follow one job by its ID.
 | "API indisponível" in the web app | Run `curl localhost:8080/healthz`. No answer: the API is not running, so read its last lines in the terminal. `{"status":"ok"}`: the web app calls another address; check `NEXT_PUBLIC_API_URL` and `PRINTHUB_CORS_ALLOWED_ORIGINS` |
 | `address already in use` | Another copy is running. Find it with `lsof -i :8080` (API) or `lsof -i :3000` (web) and stop it |
 | The page opens on another device but its buttons do nothing, or it says "API indisponível" | That address must be in four [settings](../README.md#settings): `PRINTHUB_WEB_DEV_HOSTS`, `PRINTHUB_API_ADDR`, `NEXT_PUBLIC_API_URL` and `PRINTHUB_CORS_ALLOWED_ORIGINS` |
-| `database schema version … is newer than this binary supports` | The code is older than the data: go back to the newer code |
+| `database schema version … is newer than this binary supports` | The code is older than the data: go back to the newer code, or restore the backup you made before the update |
 | Checks fail after an update | Run `proto install` again: the pinned tool versions may have changed |
 | Forgotten password | There is no reset command yet. Create another user with `user add` |
 

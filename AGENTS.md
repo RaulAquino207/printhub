@@ -5,7 +5,7 @@ Instructions for any AI coding agent working in this repository (Claude Code, Co
 Read before working:
 
 - [docs/architecture.md](docs/architecture.md) — system overview, boundaries and which file to open for each change.
-- [docs/runbook.md](docs/runbook.md) — logs and troubleshooting.
+- [docs/runbook.md](docs/runbook.md) — backup, restore, logs and troubleshooting.
 - [docs/roadmap.md](docs/roadmap.md) — milestones and the current one.
 - [docs/adr/](docs/adr/) — accepted decisions. If this file and an accepted ADR disagree, the ADR wins and this file must be updated.
 - `DESIGN_SYSTEM_MINIMAL_MODERN.md` — the full design system, mandatory before any frontend work. It is a **local file, not in the repository** (git-ignored, in Portuguese); if it is missing, ask for it. The essentials are summarized under [Frontend](#frontend).

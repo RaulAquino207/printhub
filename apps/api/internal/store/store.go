@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"os"
+	"path/filepath"
+	"syscall"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver (pure Go, no cgo)
@@ -14,12 +17,41 @@ import (
 
 // Store is the SQLite-backed persistence layer. It is safe for concurrent use.
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	lock *os.File
 }
 
 // Open opens (creating if needed) the database file at path, configures the
-// connection and applies pending migrations.
+// connection and applies pending migrations. If a restore is replacing the
+// file, it waits.
 func Open(ctx context.Context, path string) (*Store, error) {
+	lock, err := lockFile(path, syscall.LOCK_SH)
+	if err != nil {
+		return nil, err
+	}
+	db, err := openMigrated(ctx, path)
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return &Store{db: db, lock: lock}, nil
+}
+
+// lockFile locks the database at path until the returned file is closed.
+// Every open Store shares the lock; a restore needs it alone.
+func lockFile(path string, how int) (*os.File, error) {
+	f, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("lock %s: %w", path, err)
+	}
+	return f, nil
+}
+
+func openMigrated(ctx context.Context, path string) (*sql.DB, error) {
 	// The driver runs these on every new connection.
 	params := url.Values{
 		// Write-ahead log: readers do not block the writer and vice versa,
@@ -36,7 +68,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		// write, avoiding lock-upgrade failures between transactions.
 		"_txlock": {"immediate"},
 	}
-	db, err := sql.Open("sqlite", path+"?"+params.Encode())
+	db, err := openFile(path, params)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
@@ -64,12 +96,24 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
 	}
 
-	return &Store{db: db}, nil
+	return db, nil
+}
+
+// openFile passes path as a URL, because the driver gives "?" and a leading
+// "file:" in a plain path a special meaning.
+func openFile(path string, params url.Values) (*sql.DB, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	dsn := url.URL{Scheme: "file", Path: abs, RawQuery: params.Encode()}
+	return sql.Open("sqlite", dsn.String())
 }
 
 // Close releases the database. With WAL, closing the last connection also
 // checkpoints the log into the main database file.
 func (s *Store) Close() error {
+	defer s.lock.Close()
 	return s.db.Close()
 }
 
