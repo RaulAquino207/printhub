@@ -4,7 +4,7 @@ Small milestones, each reviewed and tested locally before it is committed. Workf
 
 Commit messages below are suggestions; the actual history is in `git log`.
 
-**Progress:** milestones 0–12 done (2026-10-25). Milestone 13 is prepared ([runbook](runbooks/raspberry-pi-print-bridge.md)) and waits for the Raspberry Pi: its validation needs the physical hardware.
+**Progress:** milestones 0–12 and 15 done. Milestone 13 is prepared ([runbook](runbooks/raspberry-pi-print-bridge.md)) and waits for the Raspberry Pi: its validation needs the physical hardware.
 
 ## Phase 1 — Local development
 
@@ -30,7 +30,7 @@ Commit messages below are suggestions; the actual history is in `git log`.
 | # | Milestone | Notes |
 |---|---|---|
 | 14 | Two Docker images (web, api) | Multi-stage builds; Next.js `standalone` output |
-| 15 | GitHub remote + GitHub Actions with `moon ci` | Requires approval to create the remote |
+| 15 | GitHub remote + GitHub Actions | Done (2026-12-28): [`ci.yml`](../.github/workflows/ci.yml) runs the README **Test** command on every pull request |
 | 16 | Coolify services, Traefik routes, TLS, CoreDNS | Resolve the conflict between Coolify's proxy and the existing Traefik first; `*.homelab` needs an internal CA |
 
 ## Future (not planned yet)

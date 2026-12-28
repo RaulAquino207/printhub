@@ -40,7 +40,7 @@ Do not introduce Kubernetes, message brokers, distributed queues or microservice
 
 - Run the web (`localhost:3000`) and the API (`localhost:8080`) locally as independent apps, orchestrated by moon, with hot reload.
 - I must be able to open the app in my browser and test each feature before it is committed.
-- **Do not configure Docker images for deployment, CI pipelines, Coolify, Traefik routes or TLS until I explicitly approve that milestone.**
+- **Do not configure Docker images for deployment, Coolify, Traefik routes or TLS until I explicitly approve that milestone.**
 
 ## Go
 
