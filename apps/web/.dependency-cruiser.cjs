@@ -31,6 +31,20 @@ module.exports = {
       from: { path: "^features/" },
       to: { path: "^app/" },
     },
+    {
+      name: "subjects-stand-alone",
+      comment: "A subject imports no other subject. Exception below.",
+      severity: "error",
+      from: { path: "^features/([^/]+)/", pathNot: "^features/jobs/" },
+      to: { path: "^features/", pathNot: "^features/$1/" },
+    },
+    {
+      name: "jobs-use-only-printers",
+      comment: "A print job needs a printer, and nothing else.",
+      severity: "error",
+      from: { path: "^features/jobs/" },
+      to: { path: "^features/", pathNot: "^features/(jobs|printers)/" },
+    },
   ],
   options: {
     doNotFollow: { path: "node_modules" },

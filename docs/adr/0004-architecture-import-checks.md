@@ -18,7 +18,7 @@ The folders only help if the imports respect them: subjects do not know HTTP or 
 Option C. `moon run :imports` runs both.
 
 - **API** (`apps/api/.golangci.yml`): subjects import neither `httpapi` nor `store` (their tests may), and only `store` imports `database/sql`. Only `depguard` is on, because `go vet` and `gofmt` already have their own tasks.
-- **Web** (`apps/web/.dependency-cruiser.cjs`): no circles between files or folders; `components/`, `hooks/` and `lib/` import neither `features/` nor `app/`; `features/` does not import `app/`.
+- **Web** (`apps/web/.dependency-cruiser.cjs`): no circles between files or folders; `components/`, `hooks/` and `lib/` import neither `features/` nor `app/`; `features/` does not import `app/`; a subject imports no other subject, except `jobs`, which uses `printers`.
 
 `golangci-lint` is pinned in `apps/api/golangci-lint.mod` and runs with `go tool`, like `air`. It has its own file so that its dependencies do not change the versions `air` uses. Installing it with proto would need a plugin file and an extra "trust" step on each machine.
 
