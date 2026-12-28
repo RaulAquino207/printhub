@@ -1,8 +1,10 @@
 import {
   API_URL,
+  ApiError,
   apiFetch,
   CSRF_HEADER,
   notifyUnauthenticated,
+  toApiError,
 } from "@/lib/api"
 import type { ColorMode, Orientation } from "@/lib/printers"
 
@@ -39,19 +41,6 @@ export type Job = {
   history: { status: JobStatus; at: string }[]
 }
 
-export type FieldError = { field: string; reason: string }
-
-/** An error answered by the API, or a network failure (status 0). */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    readonly fields: FieldError[] = []
-  ) {
-    super(`API error ${status}: ${code}`)
-  }
-}
-
 const terminal: JobStatus[] = ["completed", "failed", "cancelled"]
 
 export function isTerminal(status: JobStatus) {
@@ -65,15 +54,6 @@ export function isCancellable(status: JobStatus) {
 /** Largest PDF accepted; the API enforces its own limit too. */
 export const MAX_UPLOAD_BYTES =
   Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 50) * 1024 * 1024
-
-async function toApiError(res: Response): Promise<ApiError> {
-  try {
-    const body = await res.json()
-    return new ApiError(res.status, body.error.code, body.error.fields)
-  } catch {
-    return new ApiError(res.status, "unknown_error")
-  }
-}
 
 /**
  * Uploads the document and creates the job. Uses XMLHttpRequest instead of
