@@ -35,7 +35,7 @@ Moonrepo v2 + proto from day one ([ADR 0001](../../adr/0001-monorepo-moonrepo.md
 - `.prototools` pins exact versions of proto, moon, Go, Node.js and pnpm.
 - `.moon/workspace.yml` declares where projects live and which VCS is used.
 - `.moon/toolchains.yml` enables the `go`, `javascript`, `node` and `pnpm` toolchains **without versions**: each one inherits its version from `.prototools` (`versionFromPrototools` defaults to `true`), so versions live in one place.
-- Tasks will be declared explicitly in each project's `moon.yml`, with `inputs` and `outputs`, so caching stays visible.
+- Tasks are declared explicitly in each project's `moon.yml`, with `inputs` and `outputs`, so caching stays visible.
 
 ## 4. Example from our project
 

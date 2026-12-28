@@ -99,7 +99,7 @@ Validation errors, all at once:
 | Storing files in SQLite (BLOB) | One place to back up, but bloats the database and complicates streaming |
 | `google/uuid` for IDs | Common, but `crypto/rand.Text()` gives the same unguessability from the standard library |
 
-Known limitation: if the process dies between storing the file and saving the job, an orphan file remains. The worker milestone adds cleanup of documents whose job is missing or finished.
+If the process dies between storing the file and saving the job, an orphan file remains. The worker removes documents whose job is missing or finished when the API starts.
 
 ## 6. How to validate
 

@@ -26,7 +26,7 @@ A small handwritten middleware in the API (`apps/api/internal/httpapi/cors.go`) 
 - Preflight from an allowed origin → `204` with the allowed methods (`GET, POST`) and headers (`Content-Type, X-Requested-With`), cached by the browser for 10 minutes (`Access-Control-Max-Age: 600`).
 - Any other origin → no CORS headers at all, so the browser blocks the page from reading the response.
 
-On the web side, every call goes through `apiFetch` (`apps/web/lib/api.ts`), which sends `credentials: "include"` so session cookies will travel once authentication exists.
+On the web side, every call goes through `apiFetch` (`apps/web/lib/api.ts`), which sends `credentials: "include"` so the session cookie travels with it.
 
 ## 4. Example from our project
 

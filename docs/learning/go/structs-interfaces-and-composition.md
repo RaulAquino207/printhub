@@ -4,7 +4,7 @@ How PrintHub models printers and plugs in a simulated provider without classes, 
 
 ## 1. The problem
 
-The API must list printers whose live state (status, capabilities) comes from a printing provider. Today that provider is simulated; later it will be CUPS. The code that lists printers must not care which one it talks to, and tests must be able to substitute a fake.
+The API must list printers whose live state (status, capabilities) comes from a printing provider. That provider is either simulated or a CUPS server. The code that lists printers must not care which one it talks to, and tests must be able to substitute a fake.
 
 ## 2. The theory
 
@@ -85,7 +85,7 @@ handler := httpapi.NewRouter(httpapi.Dependencies{Logger: logger, CORSOrigins: c
 | `@Injectable()` services resolved by a container | Constructors + explicit wiring in `main` | Dependencies are visible in one place; no reflection or decorators |
 | Interface declared next to the implementation (`implements`) | Interface declared by the consumer, satisfied implicitly | Consumers ask only for what they use; implementations stay decoupled |
 | Class inheritance (`extends`) | Struct embedding | Reuse of fields without an "is-a" relationship |
-| DTO classes with validation decorators | Plain response structs with `json` tags | Explicit mapping; validation comes as code in later milestones |
+| DTO classes with validation decorators | Plain response structs with `json` tags | Explicit mapping; validation is plain code (`job.ValidateRequest`) |
 | Mocking libraries (`jest.fn()`) | Hand-written fakes | Any type with the right methods is a valid test double |
 
 Trade-off: the response structs duplicate some domain fields. That small duplication buys a stable API contract.
