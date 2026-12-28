@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -86,14 +85,13 @@ func (r *Registry) queuesAt(ctx context.Context, url string) ([]ServerQueue, err
 	if err != nil {
 		return nil, err
 	}
-	// CUPS ignores case in queue names.
 	linked := make(map[string]*Config, len(configs))
 	for _, cfg := range configs {
-		linked[strings.ToLower(cfg.Destination.Queue)] = &cfg
+		linked[QueueKey(cfg.Destination.Queue)] = &cfg
 	}
 	queues := make([]ServerQueue, len(found))
 	for i, q := range found {
-		queues[i] = ServerQueue{Queue: q, LinkedTo: linked[strings.ToLower(q.Name)]}
+		queues[i] = ServerQueue{Queue: q, LinkedTo: linked[QueueKey(q.Name)]}
 	}
 	return queues, nil
 }

@@ -174,6 +174,11 @@ func TestCreateJobValidation(t *testing.T) {
 			want:   []fieldError{{"printerId", "unavailable"}},
 		},
 		{
+			name:   "printer without a queue",
+			modify: func(f *form) { f.printerID = ptr("unlinked") },
+			want:   []fieldError{{"printerId", "unavailable"}},
+		},
+		{
 			name:   "malformed options",
 			modify: func(f *form) { f.options = ptr(`{"copies":`) },
 			want:   []fieldError{{"options", "invalid_format"}},

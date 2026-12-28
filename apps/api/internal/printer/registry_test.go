@@ -29,6 +29,8 @@ func (f fakeProvider) Queues(ctx context.Context, server string) ([]printer.Queu
 	switch server {
 	case testServer:
 		return []printer.Queue{{Name: "Online", Description: "Office", Model: "M"}, {Name: "free"}}, nil
+	case "http://accents":
+		return []printer.Queue{{Name: "ÁREA"}, {Name: "área"}}, nil
 	case "http://empty":
 		return nil, nil
 	case "http://silent":
@@ -169,6 +171,11 @@ func TestQueues(t *testing.T) {
 	}
 	if q := saved[1]; q.Name != "free" || q.LinkedTo != nil {
 		t.Errorf("free queue = %+v", q)
+	}
+
+	accents, err := newRegistry(t, fakeProvider{}, "http://accents", "Área", "área").Queues(ctx)
+	if err != nil || len(accents) != 2 || accents[0].LinkedTo.ID != "id-Área" || accents[1].LinkedTo.ID != "id-área" {
+		t.Errorf("queues that differ in an accented letter = %+v, %v; want each with its own printer", accents, err)
 	}
 
 	if queues, err := reg.TestServer(ctx, "http://empty"); err != nil || len(queues) != 0 {

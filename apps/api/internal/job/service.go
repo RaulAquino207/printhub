@@ -85,22 +85,16 @@ type Store interface {
 	CreateJob(ctx context.Context, j *Job, to printer.Destination) error
 }
 
-// Printers looks up a printer and its current state. *printer.Registry
-// satisfies it.
-type Printers interface {
-	Get(ctx context.Context, id printer.ID) (printer.Printer, error)
-}
-
 // Service creates print jobs.
 type Service struct {
 	store    Store
-	printers Printers
+	printers *printer.Registry
 	onQueued func()
 }
 
 // NewService returns a Service. It calls onQueued after each job is saved, to
 // wake whoever prints it.
-func NewService(store Store, printers Printers, onQueued func()) *Service {
+func NewService(store Store, printers *printer.Registry, onQueued func()) *Service {
 	return &Service{store: store, printers: printers, onQueued: onQueued}
 }
 

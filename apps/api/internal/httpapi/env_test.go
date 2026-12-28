@@ -51,8 +51,9 @@ func (p *testProvider) Cancel(ctx context.Context, server, id string) error {
 }
 
 // testEnv is the API on a temporary database and folder, with simulated
-// printers: "mono" is online, "off" is offline and the queue of "lost" does not exist. The
-// worker is not running, so jobs only change when a test changes them.
+// printers: "mono" is online, "off" is offline, the queue of "lost" does not exist and
+// "unlinked" has no queue. The worker is not running, so jobs only change when a
+// test changes them.
 type testEnv struct {
 	router http.Handler
 	// signedIn is router with every request sent by the web app for testUsername.
@@ -101,8 +102,16 @@ func newTestEnv(t *testing.T) *testEnv {
 	if err := env.store.SetPrintServerURL(ctx, testServer, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	for id, name := range map[printer.ID]string{"mono": "Mono", "off": "Off", "lost": "Lost"} {
-		if err := env.store.CreatePrinter(ctx, id, name, "q-"+string(id), time.Now()); err != nil {
+	for _, p := range []struct {
+		id          printer.ID
+		name, queue string
+	}{
+		{"mono", "Mono", "q-mono"},
+		{"off", "Off", "q-off"},
+		{"lost", "Lost", "q-lost"},
+		{"unlinked", "Unlinked", ""},
+	} {
+		if err := env.store.CreatePrinter(ctx, p.id, p.name, p.queue, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -94,7 +94,7 @@ func TestMissingPrinter(t *testing.T) {
 func TestAQueueHasOnePrinter(t *testing.T) {
 	ctx := context.Background()
 	s := openPrinterStore(t)
-	for _, queue := range []string{"qa", "QA"} { // CUPS ignores case
+	for _, queue := range []string{"qa", "QA"} { // see printer.QueueKey
 		if err := s.CreatePrinter(ctx, "c", "C", queue, t0); !errors.Is(err, printer.ErrQueueTaken) {
 			t.Errorf("create with %s: err = %v, want ErrQueueTaken", queue, err)
 		}
@@ -104,6 +104,11 @@ func TestAQueueHasOnePrinter(t *testing.T) {
 	}
 	if err := s.UpdatePrinter(ctx, "a", "Renamed", "qa", t0); err != nil {
 		t.Errorf("keeping its own queue: %v", err)
+	}
+	for id, queue := range map[printer.ID]string{"upper": "Área", "lower": "área"} { // two queues
+		if err := s.CreatePrinter(ctx, id, "New", queue, t0); err != nil {
+			t.Errorf("create with %s: %v", queue, err)
+		}
 	}
 
 	errs := make([]error, 8)
@@ -139,6 +144,7 @@ func TestUnfinishedJobsKeepTheirDestination(t *testing.T) {
 		{"delete", func(s *Store) error { return s.DeletePrinter(ctx, "a") }, true},
 		{"change the server", func(s *Store) error { return s.SetPrintServerURL(ctx, "http://new", t0) }, true},
 		{"rename", func(s *Store) error { return s.UpdatePrinter(ctx, "a", "Renamed", "qa", t0) }, false},
+		{"same queue in another case", func(s *Store) error { return s.UpdatePrinter(ctx, "a", "Renamed", "QA", t0) }, false},
 		{"save the same server", func(s *Store) error { return s.SetPrintServerURL(ctx, testURL, t0) }, false},
 		{"link another printer", func(s *Store) error { return s.UpdatePrinter(ctx, "b", "abelha", "other", t0) }, false},
 		{"delete another printer", func(s *Store) error { return s.DeletePrinter(ctx, "b") }, false},
@@ -206,7 +212,7 @@ func TestCreateJobNeedsTheCheckedDestination(t *testing.T) {
 		"other queue":   func() error { return s.UpdatePrinter(ctx, "a", "Zebra", "other", t0) },
 		"other server":  func() error { return s.SetPrintServerURL(ctx, "http://new", t0) },
 		"nothing":       func() error { return nil },
-		"only the name": func() error { return s.UpdatePrinter(ctx, "a", "Renamed", "qa", t0) },
+		"only the name": func() error { return s.UpdatePrinter(ctx, "a", "Renamed", "QA", t0) },
 	} {
 		reset(t, s)
 		if err := change(); err != nil {

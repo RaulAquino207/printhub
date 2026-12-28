@@ -116,7 +116,7 @@ func (s *Store) UpdatePrinter(ctx context.Context, id printer.ID, name, queue st
 		if err != nil {
 			return err
 		}
-		if current != queue {
+		if printer.QueueKey(current) != printer.QueueKey(queue) {
 			if err := refuseUnfinishedJobs(ctx, tx, id); err != nil {
 				return err
 			}

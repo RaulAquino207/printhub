@@ -11,6 +11,7 @@ import (
 
 	"github.com/RaulAquino207/printhub/apps/api/internal/job"
 	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
+	"github.com/RaulAquino207/printhub/apps/api/internal/printing/mock"
 )
 
 // send makes a signed-in request and returns the response body as text.
@@ -67,12 +68,17 @@ func TestQueues(t *testing.T) {
 	const queues = `{"reachable":true,"simulated":true,"queues":[` +
 		`{"name":"q-mono","description":"Office","model":"M","linkedPrinterId":"mono","linkedPrinterName":"Mono"},` +
 		`{"name":"q-off","description":"","model":"","linkedPrinterId":null,"linkedPrinterName":null}]}`
+	const empty = `{"reachable":true,"simulated":true,"queues":[]}`
 	const unreachable = `{"reachable":false,"simulated":true,"queues":[]}`
 
 	e.want(t, "PUT", "/printers/off", `{"name":"Off","queueName":null}`, 200, `"queueName":null`)
 	e.want(t, "GET", "/print-server/queues", "", 200, queues)
 	e.want(t, "POST", "/print-server/test", `{"url":"http://other"}`, 200, queues)
 	e.want(t, "GET", "/print-server", "", 200, testServer) // the test saved nothing
+
+	e.provider.Provider = mock.New()
+	e.want(t, "GET", "/print-server/queues", "", 200, empty)
+	e.want(t, "POST", "/print-server/test", `{"url":"http://other"}`, 200, empty)
 
 	e.provider.queuesErr = context.DeadlineExceeded
 	e.want(t, "GET", "/print-server/queues", "", 200, unreachable)
@@ -81,11 +87,9 @@ func TestQueues(t *testing.T) {
 
 func TestPrinterStatuses(t *testing.T) {
 	e := newTestEnv(t)
-	e.want(t, "POST", "/printers", `{"name":"Alone"}`, 201, `"status":"unlinked"`)
-
 	_, body := e.send("GET", "/printers", "")
 	for _, part := range []string{
-		`"name":"Alone","model":"","queueName":null,"status":"unlinked"`,
+		`"name":"Unlinked","model":"","queueName":null,"status":"unlinked"`,
 		`"name":"Lost","model":"","queueName":"q-lost","status":"queue_missing"`,
 		`"name":"Mono","model":"M","queueName":"q-mono","status":"online"`,
 		`"name":"Off","model":"","queueName":"q-off","status":"offline"`,

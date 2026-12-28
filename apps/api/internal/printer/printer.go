@@ -58,6 +58,19 @@ type Destination struct {
 	Queue  string // or "" while the printer is not linked
 }
 
+// QueueKey returns the same text for the names of one queue. CUPS ignores case
+// in ASCII letters only, as SQLite's NOCASE does, so "Área" and "área" are two
+// queues.
+func QueueKey(name string) string {
+	key := []byte(name)
+	for i, c := range key {
+		if 'A' <= c && c <= 'Z' {
+			key[i] = c + 'a' - 'A'
+		}
+	}
+	return string(key)
+}
+
 // Config is how a printer is registered in PrintHub.
 type Config struct {
 	ID          ID

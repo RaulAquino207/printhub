@@ -27,8 +27,8 @@ func TestListPrinters(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(body.Printers) != 3 {
-		t.Fatalf("got %d printers, want 3", len(body.Printers))
+	if len(body.Printers) != 4 {
+		t.Fatalf("got %d printers, want 4", len(body.Printers))
 	}
 	mono := body.Printers[1] // after "Lost"
 	if mono.ID != "mono" || mono.Model != "M" || mono.QueueName == nil || *mono.QueueName != "q-mono" || !mono.Simulated || mono.Status != "online" || mono.Capabilities.MaxCopies != 5 {

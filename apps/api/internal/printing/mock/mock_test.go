@@ -28,6 +28,9 @@ func TestInspect(t *testing.T) {
 	if err != nil || got.Status != printer.StatusOffline || got.Model != "M" || got.Capabilities.MaxCopies != 5 {
 		t.Errorf("Inspect(q) = %+v, %v", got, err)
 	}
+	if _, err := p.Inspect(ctx, printer.Destination{Queue: "Q"}); err != nil {
+		t.Errorf("Inspect(Q) err = %v; case does not matter", err)
+	}
 	if _, err := p.Inspect(ctx, printer.Destination{Queue: "missing"}); !errors.Is(err, printing.ErrQueueNotFound) {
 		t.Errorf("Inspect(missing) err = %v, want ErrQueueNotFound", err)
 	}

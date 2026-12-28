@@ -33,7 +33,7 @@ Simulated printers proved the application flow, but real printing goes through C
 
 Each call has a 10-second deadline, except the upload, which only follows the request context.
 
-**Selection** (`cmd/printhub-api`): `PRINTHUB_PRINTING_PROVIDER=mock|cups`. The server address is saved in the database (`PUT /api/v1/print-server`) and reaches the provider in every call, so changing it needs no restart and the API starts with the server off. The user registers each printer and links it to a queue. CUPS ignores case in queue names, so PrintHub does too. `PRINTHUB_CUPS_SIMULATED=true` marks every printer as simulated — mandatory for the development container, so the UI never presents its queues as real hardware.
+**Selection** (`cmd/printhub-api`): `PRINTHUB_PRINTING_PROVIDER=mock|cups`. The server address is saved in the database (`PUT /api/v1/print-server`) and reaches the provider in every call, so changing it needs no restart and the API starts with the server off. The user registers each printer and links it to a queue. CUPS ignores case in the ASCII letters of queue names, so PrintHub does too (`printer.QueueKey`). `PRINTHUB_CUPS_SIMULATED=true` marks every printer as simulated — mandatory for the development container, so the UI never presents its queues as real hardware.
 
 **Development CUPS** (`deploy/dev`): a Debian container with CUPS and three virtual queues writing to `/dev/null`, defined by minimal PPDs that accept PDF without any filter:
 

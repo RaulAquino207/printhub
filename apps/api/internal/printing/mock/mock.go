@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"strings"
 	"sync"
 	"time"
 
@@ -91,7 +90,7 @@ func (p *Provider) Inspect(_ context.Context, d printer.Destination) (printer.Qu
 
 func (p *Provider) find(queue string) (Printer, bool) {
 	for _, sp := range p.printers {
-		if strings.EqualFold(sp.Queue.Name, queue) {
+		if printer.QueueKey(sp.Queue.Name) == printer.QueueKey(queue) {
 			return sp, true
 		}
 	}
