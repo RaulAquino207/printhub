@@ -184,6 +184,23 @@ func TestUnfinishedJobsKeepTheirDestination(t *testing.T) {
 	}
 }
 
+// "Área" and "área" are two queues; see printer.QueueKey.
+func TestUnfinishedJobsKeepAnAccentedQueue(t *testing.T) {
+	ctx := context.Background()
+	s := openPrinterStore(t)
+	if err := s.UpdatePrinter(ctx, "a", "Zebra", "Área", t0); err != nil {
+		t.Fatal(err)
+	}
+	saveJobs(t, s, newJobFor("j1", "a"))
+
+	if err := s.UpdatePrinter(ctx, "a", "Zebra", "área", t0); !errors.Is(err, printer.ErrActiveJobs) {
+		t.Errorf("link to área: err = %v, want ErrActiveJobs", err)
+	}
+	if err := s.UpdatePrinter(ctx, "a", "Zebra", "ÁREA", t0); err != nil {
+		t.Errorf("same queue in another case: %v", err)
+	}
+}
+
 // reset puts the printers and the server back as openPrinterStore leaves them,
 // without jobs.
 func reset(t *testing.T, s *Store) {

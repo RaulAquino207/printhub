@@ -115,6 +115,9 @@ func TestCreatePrinter(t *testing.T) {
 	}
 	e.want(t, "GET", "/printers/"+created.ID, "", 200, `"name":"New"`)
 
+	for _, body := range []string{`{"name":"X"}`, `{"name":"X","queueName":null}`} {
+		e.want(t, "POST", "/printers", body, 201, `"name":"X","model":"","queueName":null,"status":"unlinked"`)
+	}
 	e.want(t, "POST", "/printers", `{"name":"X","queueName":"q-new"}`, 409, queueLinked)
 	e.want(t, "POST", "/printers", `{"name":" ","queueName":"a b"}`, 422,
 		`"fields":[{"field":"name","reason":"required"},{"field":"queueName","reason":"invalid_format"}]`)

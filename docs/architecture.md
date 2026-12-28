@@ -81,7 +81,7 @@ The contract is versioned JSON under `/api/v1`. The web adapts the options it sh
 
 ## Domain model
 
-- **Print server** — one address, `http://host[:port]`, saved in the database. It may be off: the API starts anyway and asks it again on every request, so nothing needs a restart.
+- **Print server** — one address, `http(s)://host[:port]`, saved in the database. It may be off: the API starts anyway and asks it again on every request, so nothing needs a restart.
 - **Printer** — registered by the user: `ID` (random), `Name` and `Destination` (the print server and one of its queues). `Model`, `Status` and capabilities come from the provider each time. Has many jobs. Two printers never share a queue.
 
 | Printer status | Meaning |
