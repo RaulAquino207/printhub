@@ -35,8 +35,10 @@ Two layers with separate responsibilities:
 - Caps the whole body with `http.MaxBytesReader` (file limit + 1 MiB for the other parts).
 - Streams parts in any order. Small fields (`printerId`, `options`) are read with a 64 KiB cap; the `file` part goes straight to `Storage.Save`.
 - Generates the job ID first with `crypto/rand.Text()` (26 random base32 characters from the standard library), and stores the file under that ID. The client's filename is cleaned (no path, no control characters, at most 200 characters) and kept **only as metadata**.
-- Collects every problem and answers `422` with all invalid fields at once; a too-large body answers `413`.
+- Answers `422` with all invalid fields at once; a too-large body answers `413`.
 - A deferred cleanup removes the stored file unless the job was saved, so validation errors and database failures leave nothing behind.
+
+**`internal/job.Service`** (`internal/job/service.go`) does the rest, without HTTP: it finds the printer, asks `ValidateRequest` (a pure function: data in, invalid fields out) for the decision, saves the job and wakes the worker. The handler only turns its answer into a status code.
 
 | Situation | Status | Body |
 |---|---|---|
@@ -71,8 +73,8 @@ The handler's cleanup flag:
 
 ```go
 defer func() {
-	if fileStored && !jobSaved {
-		s.documents.Remove(string(id))
+	if !jobSaved {
+		s.documents.Remove(string(id)) // does nothing if no file was stored
 	}
 }()
 ```
