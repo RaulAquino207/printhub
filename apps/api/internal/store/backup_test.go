@@ -216,6 +216,7 @@ func TestRestoreRefusesBadBackups(t *testing.T) {
 		{"REFERENCES jobs (id) ON DELETE CASCADE", "REFERENCES jobs (id)"},
 		{"ON jobs (status)", "ON jobs (printer_id)"},
 		{"DEFAULT ''", "DEFAULT '?'"},
+		{"COLLATE NOCASE UNIQUE", "COLLATE NOCASE"},
 	} {
 		files[change[1]] = writeChangedSchema(t, change[0], change[1])
 	}
@@ -249,28 +250,55 @@ func TestRestoreRefusesBadBackups(t *testing.T) {
 	}
 }
 
+// Backups of every released version must keep working.
 func TestRestoreUpdatesAnOlderSchema(t *testing.T) {
 	ctx := context.Background()
-	file := filepath.Join(t.TempDir(), "old.db")
-	db := openRawDB(t, file)
-	const first = "0001_create_jobs.sql"
-	sql, err := migrationFiles.ReadFile("migrations/" + first)
+	names, err := fs.Glob(migrationFiles, "migrations/*.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(ctx, db, fstest.MapFS{first: {Data: sql}}); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
+	for version := 1; version < len(names); version++ {
+		file := filepath.Join(t.TempDir(), "old.db")
+		db := openRawDB(t, file)
+		migrations := fstest.MapFS{}
+		for _, name := range names[:version] {
+			sql, err := migrationFiles.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			migrations[filepath.Base(name)] = &fstest.MapFile{Data: sql}
+		}
+		if err := migrate(ctx, db, migrations); err != nil {
+			t.Fatal(err)
+		}
+		if version >= 2 {
+			old := &Store{db: db}
+			if _, err := old.CreateFirstAccount(ctx, "maria", "hash", "token", t0, at(1)); err != nil {
+				t.Fatal(err)
+			}
+			saveJobs(t, old, newJob("j1", t0))
+		}
+		db.Close()
 
-	path := filepath.Join(t.TempDir(), "printhub.db")
-	if _, err := Restore(ctx, file, path, restoredReason); err != nil {
-		t.Fatalf("Restore: %v", err)
-	}
-	s := openTestStore(t, path)
-	defer s.Close()
-	if _, err := s.CreateFirstAccount(ctx, "maria", "hash", "token", t0, at(1)); err != nil {
-		t.Errorf("the newer tables are missing: %v", err)
+		path := filepath.Join(t.TempDir(), "printhub.db")
+		if _, err := Restore(ctx, file, path, restoredReason); err != nil {
+			t.Fatalf("version %d: Restore: %v", version, err)
+		}
+		s := openTestStore(t, path)
+		defer s.Close()
+		if version >= 2 {
+			if _, _, err := s.UserByName(ctx, "maria"); err != nil {
+				t.Errorf("version %d: account: %v", version, err)
+			}
+			if _, err := s.GetJob(ctx, "j1"); err != nil {
+				t.Errorf("version %d: job: %v", version, err)
+			}
+		} else if _, err := s.CreateFirstAccount(ctx, "maria", "hash", "token", t0, at(1)); err != nil {
+			t.Errorf("version %d: the newer tables are missing: %v", version, err)
+		}
+		if err := s.CreatePrinter(ctx, "p", "Office", "laser", t0); err != nil {
+			t.Errorf("version %d: the newer tables are missing: %v", version, err)
+		}
 	}
 }
 

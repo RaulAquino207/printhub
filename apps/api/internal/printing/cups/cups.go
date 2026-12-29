@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -26,48 +27,36 @@ import (
 // requestTimeout bounds every IPP call except document upload.
 const requestTimeout = 10 * time.Second
 
-// Provider talks to one CUPS server, e.g. http://localhost:631.
+// Provider talks to CUPS servers. Each call gets the server's address, e.g.
+// "http://print-bridge:631": the one PrintHub uses can change at any time.
 type Provider struct {
-	base      *url.URL
 	http      *http.Client
 	user      string
 	simulated bool
 	requestID atomic.Uint32
 }
 
-// Options configure a Provider.
-type Options struct {
-	// URL of the CUPS server, e.g. "http://print-bridge:631".
-	URL string
-	// Simulated marks every printer of this server as not real hardware
-	// (e.g. the development CUPS container with virtual queues).
-	Simulated bool
-}
-
-// New returns a Provider for the CUPS server at opts.URL.
-func New(opts Options) (*Provider, error) {
-	u, err := url.Parse(opts.URL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("cups: invalid URL %q (want http://host:port)", opts.URL)
-	}
+// New returns a Provider. simulated marks its printers as not real hardware
+// (e.g. the development CUPS container with virtual queues).
+func New(simulated bool) *Provider {
 	return &Provider{
-		base: u,
 		// No overall client timeout: uploads may take long. Each call sets a
 		// context deadline instead.
 		http:      &http.Client{},
 		user:      "printhub",
-		simulated: opts.Simulated,
-	}, nil
+		simulated: simulated,
+	}
 }
 
-// ipp IPP URIs use the ipp:// scheme with the same host and port.
-func (p *Provider) ippURI(path string) string {
-	scheme := "ipp"
-	if p.base.Scheme == "https" {
-		scheme = "ipps"
-	}
-	return scheme + "://" + p.base.Host + path
+// Simulated reports whether the printers are not real hardware.
+func (p *Provider) Simulated() bool { return p.simulated }
+
+// ippURI returns the same address with the ipp:// scheme (ipps:// for https).
+func ippURI(server, path string) string {
+	return "ipp" + strings.TrimPrefix(server, "http") + path
 }
+
+func queuePath(queue string) string { return "/printers/" + url.PathEscape(queue) }
 
 func (p *Provider) newRequest(op goipp.Op) *goipp.Message {
 	m := goipp.NewRequest(goipp.DefaultVersion, op, p.requestID.Add(1))
@@ -81,9 +70,9 @@ type statusError struct{ status goipp.Status }
 
 func (e statusError) Error() string { return "cups: " + e.status.String() }
 
-// do sends an IPP request to path and returns the decoded response. doc, if
-// not nil, is streamed after the IPP message (Print-Job).
-func (p *Provider) do(ctx context.Context, path string, req *goipp.Message, doc io.Reader) (*goipp.Message, error) {
+// do sends an IPP request to a path of the server and returns the decoded
+// response. doc, if not nil, is streamed after the IPP message (Print-Job).
+func (p *Provider) do(ctx context.Context, server, path string, req *goipp.Message, doc io.Reader) (*goipp.Message, error) {
 	payload, err := req.EncodeBytes()
 	if err != nil {
 		return nil, fmt.Errorf("cups: encode request: %w", err)
@@ -93,7 +82,7 @@ func (p *Provider) do(ctx context.Context, path string, req *goipp.Message, doc 
 		body = io.MultiReader(body, doc)
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.base.JoinPath(path).String(), body)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, server+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -125,15 +114,8 @@ func hasStatus(err error, status goipp.Status) bool {
 	return errors.As(err, &se) && se.status == status
 }
 
-// PrinterInfo describes a queue found on the server.
-type PrinterInfo struct {
-	Queue string
-	Info  string // printer-info: human description
-	Model string // printer-make-and-model
-}
-
-// Printers lists the server's queues (CUPS-Get-Printers).
-func (p *Provider) Printers(ctx context.Context) ([]PrinterInfo, error) {
+// Queues lists the server's queues (CUPS-Get-Printers).
+func (p *Provider) Queues(ctx context.Context, server string) ([]printer.Queue, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
@@ -141,98 +123,67 @@ func (p *Provider) Printers(ctx context.Context) ([]PrinterInfo, error) {
 	req.Operation.Add(goipp.MakeAttr("requested-attributes", goipp.TagKeyword,
 		goipp.String("printer-name"), goipp.String("printer-info"), goipp.String("printer-make-and-model")))
 
-	resp, err := p.do(ctx, "/", req, nil)
+	resp, err := p.do(ctx, server, "/", req, nil)
+	if hasStatus(err, goipp.StatusErrorNotFound) {
+		return nil, nil // how CUPS says that it has no queues
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	var printers []PrinterInfo
+	var queues []printer.Queue
 	for _, g := range resp.Groups {
 		if g.Tag != goipp.TagPrinterGroup {
 			continue
 		}
 		a := attrs(g.Attrs)
 		if name := a.string("printer-name"); name != "" {
-			printers = append(printers, PrinterInfo{
-				Queue: name,
-				Info:  a.string("printer-info"),
-				Model: a.string("printer-make-and-model"),
+			queues = append(queues, printer.Queue{
+				Name:        name,
+				Description: a.string("printer-info"),
+				Model:       a.string("printer-make-and-model"),
 			})
 		}
 	}
-	return printers, nil
-}
-
-// Configs turns the server's queues into printer configurations. The queue
-// name is the printer ID, so it must stay stable once jobs reference it.
-func (p *Provider) Configs(ctx context.Context) ([]printer.Config, error) {
-	infos, err := p.Printers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	configs := make([]printer.Config, 0, len(infos))
-	for _, info := range infos {
-		name := info.Info
-		if name == "" {
-			name = info.Queue
-		}
-		configs = append(configs, printer.Config{
-			ID:          printer.ID(info.Queue),
-			Name:        name,
-			Model:       info.Model,
-			Destination: info.Queue,
-			Simulated:   p.simulated,
-		})
-	}
-	return configs, nil
-}
-
-func (p *Provider) printerAttributes(ctx context.Context, queue string, names ...string) (attrs, error) {
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-
-	req := p.newRequest(goipp.OpGetPrinterAttributes)
-	req.Operation.Add(goipp.MakeAttr("printer-uri", goipp.TagURI, goipp.String(p.ippURI("/printers/"+queue))))
-	values := make([]goipp.Value, len(names))
-	for i, n := range names {
-		values[i] = goipp.String(n)
-	}
-	req.Operation.Add(goipp.MakeAttr("requested-attributes", goipp.TagKeyword, values[0], values[1:]...))
-
-	resp, err := p.do(ctx, "/printers/"+queue, req, nil)
-	if err != nil {
-		return nil, err
-	}
-	return attrs(resp.Printer), nil
+	return queues, nil
 }
 
 // printerStopped is the IPP printer-state of a paused queue (RFC 8011; idle
 // is 3, processing is 4).
 const printerStopped = 5
 
-// Status reports online when the queue accepts jobs and is not stopped.
-func (p *Provider) Status(ctx context.Context, queue string) (printer.Status, error) {
-	a, err := p.printerAttributes(ctx, queue, "printer-state", "printer-is-accepting-jobs")
-	if err != nil {
-		return "", err
-	}
-	state, _ := a.int("printer-state")
-	if a.bool("printer-is-accepting-jobs") && state != printerStopped {
-		return printer.StatusOnline, nil
-	}
-	return printer.StatusOffline, nil
-}
+// Inspect reads the state, the model and the "-supported" attributes of a
+// queue. It is online when it accepts jobs and is not stopped.
+func (p *Provider) Inspect(ctx context.Context, d printer.Destination) (printer.QueueState, error) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
 
-// Capabilities maps the queue's "-supported" attributes.
-func (p *Provider) Capabilities(ctx context.Context, queue string) (printer.Capabilities, error) {
-	a, err := p.printerAttributes(ctx, queue,
-		"print-color-mode-supported", "color-supported", "media-supported",
-		"orientation-requested-supported", "sides-supported",
-		"copies-supported", "page-ranges-supported")
-	if err != nil {
-		return printer.Capabilities{}, err
+	req := p.newRequest(goipp.OpGetPrinterAttributes)
+	req.Operation.Add(goipp.MakeAttr("printer-uri", goipp.TagURI, goipp.String(ippURI(d.Server, queuePath(d.Queue)))))
+	req.Operation.Add(goipp.MakeAttr("requested-attributes", goipp.TagKeyword,
+		goipp.String("printer-state"), goipp.String("printer-is-accepting-jobs"), goipp.String("printer-make-and-model"),
+		goipp.String("print-color-mode-supported"), goipp.String("color-supported"), goipp.String("media-supported"),
+		goipp.String("orientation-requested-supported"), goipp.String("sides-supported"),
+		goipp.String("copies-supported"), goipp.String("page-ranges-supported")))
+
+	resp, err := p.do(ctx, d.Server, queuePath(d.Queue), req, nil)
+	if hasStatus(err, goipp.StatusErrorNotFound) {
+		return printer.QueueState{}, printing.ErrQueueNotFound
 	}
-	return capabilitiesFrom(a), nil
+	if err != nil {
+		return printer.QueueState{}, err
+	}
+
+	a := attrs(resp.Printer)
+	status := printer.StatusOffline
+	if state, _ := a.int("printer-state"); a.bool("printer-is-accepting-jobs") && state != printerStopped {
+		status = printer.StatusOnline
+	}
+	return printer.QueueState{
+		Model:        a.string("printer-make-and-model"),
+		Status:       status,
+		Capabilities: capabilitiesFrom(a),
+	}, nil
 }
 
 func capabilitiesFrom(a attrs) printer.Capabilities {
@@ -312,9 +263,9 @@ var paperSizeFromMedia = func() map[string]printer.PaperSize {
 
 // Submit sends the document to the queue with Print-Job and returns the CUPS
 // job ID. The document is streamed after the IPP message, never buffered.
-func (p *Provider) Submit(ctx context.Context, queue string, doc io.Reader, opts printer.Options) (string, error) {
+func (p *Provider) Submit(ctx context.Context, to printer.Destination, doc io.Reader, opts printer.Options) (string, error) {
 	req := p.newRequest(goipp.OpPrintJob)
-	req.Operation.Add(goipp.MakeAttr("printer-uri", goipp.TagURI, goipp.String(p.ippURI("/printers/"+queue))))
+	req.Operation.Add(goipp.MakeAttr("printer-uri", goipp.TagURI, goipp.String(ippURI(to.Server, queuePath(to.Queue)))))
 	req.Operation.Add(goipp.MakeAttr("requesting-user-name", goipp.TagName, goipp.String(p.user)))
 	req.Operation.Add(goipp.MakeAttr("job-name", goipp.TagName, goipp.String("PrintHub")))
 	req.Operation.Add(goipp.MakeAttr("document-format", goipp.TagMimeType, goipp.String("application/pdf")))
@@ -322,7 +273,7 @@ func (p *Provider) Submit(ctx context.Context, queue string, doc io.Reader, opts
 		req.Job.Add(attr)
 	}
 
-	resp, err := p.do(ctx, "/printers/"+queue, req, doc)
+	resp, err := p.do(ctx, to.Server, queuePath(to.Queue), req, doc)
 	switch {
 	case hasStatus(err, goipp.StatusErrorNotAcceptingJobs), hasStatus(err, goipp.StatusErrorNotFound):
 		return "", printing.ErrPrinterUnavailable
@@ -382,30 +333,31 @@ const (
 	jobCompleted         = 9
 )
 
-func (p *Provider) jobRequest(op goipp.Op, jobID string) (*goipp.Message, error) {
+func (p *Provider) jobRequest(op goipp.Op, server, jobID string) (*goipp.Message, error) {
 	id, err := strconv.Atoi(jobID)
-	if err != nil {
+	// Without a server, the job is from before its address was in the database.
+	if err != nil || server == "" {
 		return nil, printing.ErrUnknownJob
 	}
 	req := p.newRequest(op)
-	req.Operation.Add(goipp.MakeAttr("job-uri", goipp.TagURI, goipp.String(p.ippURI("/jobs/"+strconv.Itoa(id)))))
+	req.Operation.Add(goipp.MakeAttr("job-uri", goipp.TagURI, goipp.String(ippURI(server, "/jobs/"+strconv.Itoa(id)))))
 	req.Operation.Add(goipp.MakeAttr("requesting-user-name", goipp.TagName, goipp.String(p.user)))
 	return req, nil
 }
 
 // JobStatus maps the CUPS job-state.
-func (p *Provider) JobStatus(ctx context.Context, jobID string) (printing.JobStatus, error) {
+func (p *Provider) JobStatus(ctx context.Context, server, jobID string) (printing.JobStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
-	req, err := p.jobRequest(goipp.OpGetJobAttributes, jobID)
+	req, err := p.jobRequest(goipp.OpGetJobAttributes, server, jobID)
 	if err != nil {
 		return printing.JobStatus{}, err
 	}
 	req.Operation.Add(goipp.MakeAttr("requested-attributes", goipp.TagKeyword,
 		goipp.String("job-state"), goipp.String("job-state-message")))
 
-	resp, err := p.do(ctx, "/jobs", req, nil)
+	resp, err := p.do(ctx, server, "/jobs", req, nil)
 	if hasStatus(err, goipp.StatusErrorNotFound) {
 		return printing.JobStatus{}, printing.ErrUnknownJob
 	}
@@ -434,15 +386,15 @@ func (p *Provider) JobStatus(ctx context.Context, jobID string) (printing.JobSta
 }
 
 // Cancel cancels a job that has not finished yet.
-func (p *Provider) Cancel(ctx context.Context, jobID string) error {
+func (p *Provider) Cancel(ctx context.Context, server, jobID string) error {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
-	req, err := p.jobRequest(goipp.OpCancelJob, jobID)
+	req, err := p.jobRequest(goipp.OpCancelJob, server, jobID)
 	if err != nil {
 		return err
 	}
-	_, err = p.do(ctx, "/jobs", req, nil)
+	_, err = p.do(ctx, server, "/jobs", req, nil)
 	switch {
 	case hasStatus(err, goipp.StatusErrorNotFound):
 		return printing.ErrUnknownJob

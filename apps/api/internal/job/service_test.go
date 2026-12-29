@@ -1,13 +1,16 @@
-package job
+package job_test
 
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/RaulAquino207/printhub/apps/api/internal/job"
 	"github.com/RaulAquino207/printhub/apps/api/internal/printer"
-	"github.com/RaulAquino207/printhub/apps/api/internal/printing/mock"
+	"github.com/RaulAquino207/printhub/apps/api/internal/store"
 )
 
 var (
@@ -39,7 +42,9 @@ func TestValidateRequest(t *testing.T) {
 	}{
 		{"online", "p", &printer.Printer{Status: printer.StatusOnline, Capabilities: testCapabilities}, ""},
 		{"offline", "p", &printer.Printer{Status: printer.StatusOffline, Capabilities: testCapabilities}, "unavailable"},
-		{"unknown status", "p", &printer.Printer{Status: printer.StatusUnknown}, "unavailable"},
+		{"unreachable", "p", &printer.Printer{Status: printer.StatusServerUnreachable}, "unavailable"},
+		{"unlinked", "p", &printer.Printer{Status: printer.StatusUnlinked}, "unavailable"},
+		{"queue missing", "p", &printer.Printer{Status: printer.StatusQueueMissing}, "unavailable"},
 		{"not found", "p", nil, "not_found"},
 		{"not given", "", nil, "required"},
 	}
@@ -71,7 +76,7 @@ func TestValidateRequest(t *testing.T) {
 					want = append(want, printer.FieldError{Field: "copies", Reason: "out_of_range"})
 				}
 
-				got := ValidateRequest(Request{
+				got := job.ValidateRequest(job.Request{
 					DocumentProblem: documentProblem,
 					PrinterID:       pr.id,
 					Options:         o.options,
@@ -86,77 +91,103 @@ func TestValidateRequest(t *testing.T) {
 	}
 }
 
-// memoryStore is the smallest Store: *store.Store cannot be used here, because
-// it imports this package.
-type memoryStore struct {
-	saved []*Job
-	err   error
+// onlineProvider answers that every queue is online. It calls asked first, to
+// change what is registered while a job is being created.
+type onlineProvider struct {
+	printer.Provider // the job service never lists queues
+	asked            func()
 }
 
-func (m *memoryStore) SaveJob(_ context.Context, j *Job) error {
-	if m.err != nil {
-		return m.err
+func (p onlineProvider) Simulated() bool { return true }
+
+func (p onlineProvider) Inspect(context.Context, printer.Destination) (printer.QueueState, error) {
+	p.asked()
+	return printer.QueueState{Model: "M", Status: printer.StatusOnline, Capabilities: testCapabilities}, nil
+}
+
+// newTestService returns a service on a new database, whose only printer is "p".
+func newTestService(t *testing.T, asked func(*store.Store), onQueued func(*store.Store)) (*job.Service, *store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "printhub.db"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	m.saved = append(m.saved, j)
-	return nil
-}
-
-func newTestService(store Store, onQueued func()) *Service {
-	provider := mock.New(mock.Printer{Destination: "q", Status: printer.StatusOnline, Capabilities: testCapabilities})
-	printers := printer.NewRegistry([]printer.Config{{ID: "p", Name: "Printer", Destination: "q", Simulated: true}}, provider)
-	return NewService(store, printers, onQueued)
+	t.Cleanup(func() { st.Close() })
+	err = errors.Join(
+		st.SetPrintServerURL(ctx, "http://pi:631", time.Now()),
+		st.CreatePrinter(ctx, "p", "Printer", "q", time.Now()),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	printers := printer.NewRegistry(st, onlineProvider{asked: func() { asked(st) }})
+	return job.NewService(st, printers, func() { onQueued(st) }), st
 }
 
 func TestCreateSavesTheJobThenWakesTheWorker(t *testing.T) {
-	store := &memoryStore{}
-	savedWhenQueued := -1
-	service := newTestService(store, func() { savedWhenQueued = len(store.saved) })
-	doc := Document{Name: "a.pdf", SizeBytes: 9}
+	ctx := context.Background()
+	woken := 0
+	service, _ := newTestService(t, func(*store.Store) {}, func(st *store.Store) {
+		woken++
+		if _, err := st.GetJob(ctx, "j1"); err != nil {
+			t.Errorf("the worker was woken before the job was saved: %v", err)
+		}
+	})
+	doc := job.Document{Name: "a.pdf", SizeBytes: 9}
 
-	j, err := service.Create(context.Background(), Request{
+	j, err := service.Create(ctx, job.Request{
 		ID: "j1", PrinterID: "p", Document: doc, Options: validOptions, CreatedBy: "maria",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if savedWhenQueued != 1 || store.saved[0] != j {
-		t.Fatalf("saved %v, %d of them before waking the worker; want the new job, 1", store.saved, savedWhenQueued)
+	if woken != 1 {
+		t.Errorf("the worker was woken %d times, want 1", woken)
 	}
-	if j.ID != "j1" || j.Status != StatusQueued || j.CreatedBy != "maria" || j.Document != doc || j.Options != validOptions {
+	if j.ID != "j1" || j.Status != job.StatusQueued || j.CreatedBy != "maria" || j.Document != doc || j.Options != validOptions {
 		t.Errorf("job = %+v", j)
 	}
-	if want := (PrinterSnapshot{ID: "p", Name: "Printer", Simulated: true}); j.Printer != want {
+	if want := (job.PrinterSnapshot{ID: "p", Name: "Printer", Model: "M", Simulated: true}); j.Printer != want {
 		t.Errorf("printer = %+v, want %+v", j.Printer, want)
 	}
 }
 
 func TestCreateFailuresDoNotWakeTheWorker(t *testing.T) {
-	diskFull := errors.New("disk full")
-	notQueued := func() { t.Error("the worker was woken") }
-	valid := Request{ID: "j1", PrinterID: "p", Options: validOptions}
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name      string
+		printerID printer.ID
+		asked     func(*store.Store) // runs while the job is being created
+		reason    string             // "" when the failure is not the request's
+	}{
+		{"unknown printer", "nope", func(*store.Store) {}, "not_found"},
+		{"printer changed meanwhile", "p", func(st *store.Store) {
+			if err := st.UpdatePrinter(ctx, "p", "Printer", "other", time.Now()); err != nil {
+				t.Error(err)
+			}
+		}, "unavailable"},
+		{"save failure", "p", func(st *store.Store) { st.Close() }, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			service, st := newTestService(t, tt.asked, func(*store.Store) { t.Error("the worker was woken") })
 
-	t.Run("invalid request", func(t *testing.T) {
-		store := &memoryStore{}
-		invalid := valid
-		invalid.PrinterID = "nope"
+			_, err := service.Create(ctx, job.Request{ID: "j1", PrinterID: tt.printerID, Options: validOptions})
 
-		_, err := newTestService(store, notQueued).Create(context.Background(), invalid)
-
-		var requestErr *RequestError
-		want := []printer.FieldError{{Field: "printerId", Reason: ReasonNotFound}}
-		if !errors.As(err, &requestErr) || !slices.Equal(requestErr.Fields, want) {
-			t.Errorf("error = %v, want fields %v", err, want)
-		}
-		if len(store.saved) != 0 {
-			t.Error("a job was saved")
-		}
-	})
-
-	t.Run("save failure", func(t *testing.T) {
-		_, err := newTestService(&memoryStore{err: diskFull}, notQueued).Create(context.Background(), valid)
-		if !errors.Is(err, diskFull) {
-			t.Errorf("error = %v, want %v", err, diskFull)
-		}
-	})
+			var invalid *job.RequestError
+			if errors.As(err, &invalid) != (tt.reason != "") || err == nil {
+				t.Fatalf("error = %v, want reason %q", err, tt.reason)
+			}
+			if tt.reason == "" {
+				return
+			}
+			if want := []printer.FieldError{{Field: "printerId", Reason: tt.reason}}; !slices.Equal(invalid.Fields, want) {
+				t.Errorf("fields = %v, want %v", invalid.Fields, want)
+			}
+			if _, err := st.GetJob(ctx, "j1"); !errors.Is(err, job.ErrNotFound) {
+				t.Errorf("GetJob = %v, want ErrNotFound", err)
+			}
+		})
+	}
 }

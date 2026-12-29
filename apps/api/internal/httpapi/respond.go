@@ -2,8 +2,21 @@ package httpapi
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 )
+
+// maxBodyBytes is the largest JSON body accepted.
+const maxBodyBytes = 4 << 10
+
+// decodeBody reads the body as one JSON document of at most maxBodyBytes.
+func decodeBody(w http.ResponseWriter, r *http.Request, into any) error {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(body, into)
+}
 
 // errorResponse is the body of every API error. Code is stable and meant for
 // programs (the web maps it to a pt-BR message); Message is for humans reading

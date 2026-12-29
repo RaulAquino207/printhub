@@ -23,6 +23,7 @@ type Store interface {
 	SaveJob(ctx context.Context, j *job.Job) error
 	GetJob(ctx context.Context, id job.ID) (*job.Job, error)
 	ListUnfinished(ctx context.Context) ([]*job.Job, error)
+	PrintServerURL(ctx context.Context) (string, error)
 }
 
 // Printers looks up the current configuration of a printer.
@@ -30,11 +31,12 @@ type Printers interface {
 	Get(ctx context.Context, id printer.ID) (printer.Printer, error)
 }
 
-// Provider runs jobs on printers. *mock.Provider satisfies it.
+// Provider runs jobs on printers. *mock.Provider satisfies it. A provider job
+// ID only means something to the server that gave it.
 type Provider interface {
-	Submit(ctx context.Context, destination string, doc io.Reader, opts printer.Options) (string, error)
-	JobStatus(ctx context.Context, providerJobID string) (printing.JobStatus, error)
-	Cancel(ctx context.Context, providerJobID string) error
+	Submit(ctx context.Context, to printer.Destination, doc io.Reader, opts printer.Options) (string, error)
+	JobStatus(ctx context.Context, server, providerJobID string) (printing.JobStatus, error)
+	Cancel(ctx context.Context, server, providerJobID string) error
 }
 
 // Documents gives access to uploaded files. *document.Storage satisfies it.
@@ -47,7 +49,7 @@ type Documents interface {
 // Failure reasons stored in job.FailureReason. They are stable codes; the web
 // maps them to pt-BR messages.
 const (
-	ReasonPrinterUnavailable = "printer_unavailable" // offline or no longer configured
+	ReasonPrinterUnavailable = "printer_unavailable" // cannot take jobs or no longer registered
 	ReasonDocumentMissing    = "document_missing"    // the uploaded file is gone
 	ReasonSubmitFailed       = "submit_failed"       // the provider refused the job
 	ReasonInterrupted        = "interrupted"         // PrintHub stopped while submitting
@@ -210,7 +212,12 @@ func (w *Worker) submit(ctx context.Context, j *job.Job) {
 }
 
 func (w *Worker) poll(ctx context.Context, j *job.Job) {
-	st, err := w.cfg.Provider.JobStatus(ctx, j.ProviderJobID)
+	server, err := w.cfg.Store.PrintServerURL(ctx)
+	if err != nil {
+		w.cfg.Logger.Error("load print server", "job_id", j.ID, "error", err)
+		return
+	}
+	st, err := w.cfg.Provider.JobStatus(ctx, server, j.ProviderJobID)
 	if errors.Is(err, printing.ErrUnknownJob) {
 		w.fail(ctx, j, ReasonProviderLostJob)
 		return
@@ -264,7 +271,13 @@ func (w *Worker) Cancel(ctx context.Context, id job.ID) (*job.Job, error) {
 	}
 
 	if j.Status == job.StatusSubmitted || j.Status == job.StatusPrinting {
-		err := w.cfg.Provider.Cancel(ctx, j.ProviderJobID)
+		// It is still the server that got the job: the address cannot change
+		// while a job is unfinished.
+		server, err := w.cfg.Store.PrintServerURL(ctx)
+		if err != nil {
+			return nil, err
+		}
+		err = w.cfg.Provider.Cancel(ctx, server, j.ProviderJobID)
 		switch {
 		case errors.Is(err, printing.ErrJobFinished):
 			// Too late: the next pass records how it ended.

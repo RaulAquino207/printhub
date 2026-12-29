@@ -68,7 +68,7 @@ A migration is a numbered, immutable script. The database records which versions
 2. Read the current version from `schema_migrations`; refuse to start if the database is **newer** than the binary (protects against running an older build on upgraded data).
 3. Apply each pending migration in its own transaction together with its `schema_migrations` row — all or nothing, exactly once.
 
-**Stable printer IDs**: stored jobs reference printers by ID, so the simulated printers' IDs are pinned by a test (`TestDemoIDsAreStable`). Changing one would orphan existing jobs and must be treated as a data migration.
+**Printers** (`migrations/0003_create_print_server_and_printers.sql`): a printer has a random ID that never changes and is not reused; its name and queue can change. `jobs` has no foreign key to `printers`, because a deleted printer keeps its finished jobs. What an unfinished job needs is checked in the same transaction as the change.
 
 ### Recovering after a restart
 

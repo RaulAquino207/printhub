@@ -36,6 +36,8 @@ func (c *clock) advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
+const testServer = "http://pi:631"
+
 type env struct {
 	w     *Worker
 	store *store.Store
@@ -64,22 +66,25 @@ func newEnv(t *testing.T) *env {
 
 	c := &clock{t: time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)}
 	provider := mock.New(
-		mock.Printer{Destination: "q-ok", Status: printer.StatusOnline},
-		mock.Printer{Destination: "q-jam", Status: printer.StatusOnline, FailJobs: true},
-		mock.Printer{Destination: "q-off", Status: printer.StatusOffline},
+		mock.Printer{Queue: printer.Queue{Name: "q-ok"}, Status: printer.StatusOnline},
+		mock.Printer{Queue: printer.Queue{Name: "q-jam"}, Status: printer.StatusOnline, FailJobs: true},
+		mock.Printer{Queue: printer.Queue{Name: "q-off"}, Status: printer.StatusOffline},
 	)
 	provider.SetClock(c.now)
 	provider.SetTiming(mock.Timing{Queue: time.Second, Print: 2 * time.Second})
 
-	printers := printer.NewRegistry([]printer.Config{
-		{ID: "ok", Destination: "q-ok"},
-		{ID: "jam", Destination: "q-jam"},
-		{ID: "off", Destination: "q-off"},
-	}, provider)
+	if err := st.SetPrintServerURL(ctx, testServer, c.now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ok", "jam", "off"} {
+		if err := st.CreatePrinter(ctx, printer.ID(name), name, "q-"+name, c.now()); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	w := New(Config{
 		Store:     st,
-		Printers:  printers,
+		Printers:  printer.NewRegistry(st, provider),
 		Provider:  provider,
 		Documents: docs,
 		Logger:    slog.New(slog.DiscardHandler),
@@ -168,7 +173,7 @@ func TestFailures(t *testing.T) {
 	}{
 		{name: "printer reports failure", printer: "jam", want: ReasonPrinterError},
 		{name: "printer offline", printer: "off", want: ReasonPrinterUnavailable},
-		{name: "printer no longer configured", printer: "gone", want: ReasonPrinterUnavailable},
+		{name: "printer no longer registered", printer: "gone", want: ReasonPrinterUnavailable},
 		{
 			name:    "document missing",
 			printer: "ok",
@@ -264,7 +269,7 @@ func TestCancel(t *testing.T) {
 		if _, err := e.w.Cancel(ctx, "j1"); err != nil {
 			t.Fatalf("Cancel: %v", err)
 		}
-		st, err := e.mock.JobStatus(ctx, e.job(t, "j1").ProviderJobID)
+		st, err := e.mock.JobStatus(ctx, testServer, e.job(t, "j1").ProviderJobID)
 		if err != nil || st.State != "cancelled" {
 			t.Errorf("provider state = %+v, %v; want cancelled", st, err)
 		}

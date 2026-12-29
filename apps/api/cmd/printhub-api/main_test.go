@@ -115,6 +115,31 @@ func TestStartupShowsTheSetupCodeOnlyWithoutAnAccount(t *testing.T) {
 	}
 }
 
+// The API must start with the print server off, and before it is configured.
+func TestStartupDoesNotNeedThePrintServer(t *testing.T) {
+	t.Setenv("PRINTHUB_DATA_DIR", t.TempDir())
+	t.Setenv("PRINTHUB_API_ADDR", "localhost:-1") // startup ends when it cannot listen
+	t.Setenv("PRINTHUB_PRINTING_PROVIDER", "cups")
+	start := func() {
+		t.Helper()
+		if err := run(slog.New(slog.DiscardHandler), io.Discard); err == nil || !strings.Contains(err.Error(), "listen") {
+			t.Fatalf("run = %v, want only the listen error", err)
+		}
+	}
+
+	start()
+	db := openData(t)
+	ctx, now := context.Background(), time.Now()
+	if err := db.SetPrintServerURL(ctx, "http://localhost:1", now); err != nil { // nothing listens there
+		t.Fatal(err)
+	}
+	if err := db.CreatePrinter(ctx, "p", "Office", "laser", now); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	start()
+}
+
 func TestUnknownCommandShowsTheUsage(t *testing.T) {
 	for _, args := range [][]string{{"nope"}, {"backup"}, {"reset-account", "maria"}} {
 		if err := runCommand(args, io.Discard); err == nil || !strings.Contains(err.Error(), "usage") {
@@ -188,21 +213,10 @@ func TestBackupAndRestoreCommands(t *testing.T) {
 }
 
 func TestLoadConfigProvider(t *testing.T) {
-	tests := []struct {
-		provider, url string
-		wantErr       bool
-	}{
-		{provider: "", url: ""},
-		{provider: "mock", url: ""},
-		{provider: "cups", url: "http://localhost:6631"},
-		{provider: "cups", url: "", wantErr: true},
-		{provider: "lpr", url: "", wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Setenv("PRINTHUB_PRINTING_PROVIDER", tt.provider)
-		t.Setenv("PRINTHUB_CUPS_URL", tt.url)
-		if _, err := loadConfig(); (err != nil) != tt.wantErr {
-			t.Errorf("provider=%q url=%q: err = %v, wantErr %v", tt.provider, tt.url, err, tt.wantErr)
+	for provider, wantErr := range map[string]bool{"": false, "mock": false, "cups": false, "lpr": true} {
+		t.Setenv("PRINTHUB_PRINTING_PROVIDER", provider)
+		if _, err := loadConfig(); (err != nil) != wantErr {
+			t.Errorf("provider=%q: err = %v, wantErr %v", provider, err, wantErr)
 		}
 	}
 }

@@ -34,6 +34,8 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 |---|---|
 | When a print job is accepted | `job/service.go` (`ValidateRequest`) |
 | Which print options are valid | `printer/options.go` (`Validate`) |
+| How a printer is registered, linked to a queue or removed | `printer/registry.go`, its rules in `printer/validate.go` and `store/printers.go` |
+| The print server address and its queues | `printer/server.go` |
 | The job states and what can follow each one | `job/job.go` |
 | When jobs are sent, checked, cancelled or cleaned up | `worker/worker.go` |
 | How a PDF is checked and stored | `document/storage.go` |
@@ -43,7 +45,7 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | An API route or its JSON | `httpapi/router.go`, then the file of the subject |
 | A table or a query | `store/migrations/` (always a new file), then `store/<subject>.go` |
 | Backup and restore | `store/backup.go`, `../cmd/printhub-api/commands.go` |
-| The simulated printers | `printing/mock` |
+| The simulated print server | `printing/mock` |
 | How PrintHub talks to CUPS | `printing/cups` |
 | A setting (environment variable) | `../cmd/printhub-api/main.go` and the README |
 | The new print job screen | `features/jobs/new-print-job.tsx` |
@@ -57,11 +59,11 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 |---|---|---|---|
 | Web | `apps/web` | Next.js App Router UI in pt-BR: new print job, print queue | Implemented: shell, API status, new print job flow (upload, options, live status, cancel), approximate document preview (pdf.js), JPG/PNG converted to PDF in the browser, print queue |
 | API | `apps/api` | Go + Chi HTTP API: printers, capabilities, uploads, jobs, auth | Implemented |
-| Database | SQLite file owned by the API (`PRINTHUB_DATA_DIR/printhub.db`) | Jobs and their history, users and sessions. Printers come from the provider, not from the database | Implemented |
+| Database | SQLite file owned by the API (`PRINTHUB_DATA_DIR/printhub.db`) | Jobs and their history, the print server address, the registered printers, users and sessions. The state of each printer comes from the provider, not from the database | Implemented |
 | Authentication | `apps/api/internal/auth` + `/api/v1/auth/*` | One account, created in the web app with a code from the API log; bcrypt passwords, 30-day sessions in an HttpOnly cookie, CSRF checks | Implemented |
 | Job worker | `apps/api/internal/worker`, one goroutine in the API process | Moves jobs through their lifecycle, talks to the provider, recovers interrupted jobs, removes finished documents | Implemented |
-| Mock provider | `apps/api/internal/printing/mock` | Simulated printers, capabilities, success, failure, offline, cancellation | Implemented (Simulated): jobs take 2 s queued + 5 s printing; "Laser com defeito" always fails |
-| CUPS provider | `apps/api/internal/printing/cups` | IPP to a CUPS server: discovery, capabilities, Print-Job, job status, cancel | Implemented; tested against the development CUPS container (virtual queues), not against printers |
+| Mock provider | `apps/api/internal/printing/mock` | A simulated print server that answers at any address: queues, capabilities, success, failure, offline, cancellation | Implemented (Simulated): jobs take 2 s queued + 5 s printing; the queue `mock-faulty` always fails |
+| CUPS provider | `apps/api/internal/printing/cups` | IPP to a CUPS server: its queues, their capabilities, Print-Job, job status, cancel | Implemented; tested against the development CUPS container (virtual queues), not against printers |
 | Print bridge | Raspberry Pi Zero WH | CUPS + drivers next to the printers | Not yet verified — see [hardware.md](hardware.md) |
 | Power controller | Separate component | Smart plugs via Home Assistant | Future, disabled |
 
@@ -69,7 +71,7 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 
 | API (source of truth) | Web (presentation) |
 |---|---|
-| Printers, capabilities, validation of print options | Layout, navigation, pt-BR copy |
+| Registered printers, the print server, capabilities, validation of print options | Layout, navigation, pt-BR copy |
 | Upload limits, PDF content validation, storage outside any public path | Early client-side checks (size/type) for fast feedback only |
 | Job state machine, worker, restart reconciliation | Polling and rendering of job state; loading, empty and error states |
 | Users, sessions, authorization, CORS policy | Login form; sends credentialed requests |
@@ -79,10 +81,22 @@ The contract is versioned JSON under `/api/v1`. The web adapts the options it sh
 
 ## Domain model
 
-- **Printer** — `ID`, `Name`, `Model`, `Destination` (provider-specific queue or URI), `Status` (online / offline / unknown). Has many jobs.
+- **Print server** — one address, `http(s)://host[:port]`, saved in the database. It may be off: the API starts anyway and asks it again on every request, so nothing needs a restart.
+- **Printer** — registered by the user: `ID` (random), `Name` and `Destination` (the print server and one of its queues). `Model`, `Status` and capabilities come from the provider each time. Has many jobs. Two printers never share a queue.
+
+| Printer status | Meaning |
+|---|---|
+| `online` | Accepts jobs |
+| `offline` | The queue exists but does not accept jobs |
+| `unlinked` | Registered without a queue |
+| `queue_missing` | The print server answered that the queue does not exist. The link is kept, so it works again if the queue comes back |
+| `server_unreachable` | The print server is not configured or gave no usable answer within 3 seconds |
+
 - **Capabilities** — color, paper sizes, duplex, max copies, page ranges, orientations. Reported by the provider, not hardcoded.
 - **Options** — what the user chose; validated against the printer's capabilities.
 - **Job** — `ID`, printer snapshot (ID, name, model, simulated), document metadata, options, status, provider job ID, failure reason, history of status transitions.
+
+An unfinished job needs its printer: while there is one, the server answers `409 active_jobs_exist` to a new queue for its printer, to deleting the printer and to a new print server address. The name can always change. Creating a job checks the printer again in the same transaction that saves the job, so a printer changed during the upload gives `422` with `printerId`/`unavailable` instead of a job without a destination. Deleting a printer keeps its finished jobs, which carry their own copy of the printer.
 
 ## Job lifecycle
 
@@ -120,8 +134,15 @@ Implemented in `apps/api/internal/printer/options.go`: copies, color mode, paper
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/healthz` | Liveness — **Implemented** |
-| GET | `/api/v1/printers` | Printers with status and capabilities — **Implemented** (Simulated data) |
-| GET | `/api/v1/printers/{id}` | One printer — **Implemented** (Simulated data) |
+| GET | `/api/v1/printers` | Registered printers with status and capabilities — **Implemented** |
+| POST | `/api/v1/printers` | JSON `{name, queueName}` (`queueName` may be `null`) → `201`, or `409 queue_already_linked` — **Implemented** |
+| GET | `/api/v1/printers/{id}` | One printer — **Implemented** |
+| PUT | `/api/v1/printers/{id}` | Replaces `{name, queueName}` → `200`, `409 queue_already_linked` or `409 active_jobs_exist` — **Implemented** |
+| DELETE | `/api/v1/printers/{id}` | → `204`, or `409 active_jobs_exist` — **Implemented** |
+| GET | `/api/v1/print-server` | `{url, simulated}`; `url` is `""` until it is set — **Implemented** |
+| PUT | `/api/v1/print-server` | JSON `{url}` → saves it without contacting it, or `409 active_jobs_exist` — **Implemented** |
+| POST | `/api/v1/print-server/test` | JSON `{url}` → `{reachable, simulated, queues}` without saving anything — **Implemented** |
+| GET | `/api/v1/print-server/queues` | The same answer for the saved address — **Implemented** |
 | POST | `/api/v1/jobs` | Multipart: `printerId`, `options` (JSON), `file` (PDF) → `201` queued job, processed in the background — **Implemented** |
 | GET | `/api/v1/jobs` | List jobs, newest first: `?status=queued,printing` (comma-separated) and `?limit=` (default 50, max 200) — **Implemented** |
 | GET | `/api/v1/jobs/{id}` | Job details, status and history — **Implemented** |
@@ -137,7 +158,7 @@ Every `/api/v1` route except login and setup requires a session (`401 unauthenti
 ### Conventions
 
 - JSON field names are camelCase; empty lists are encoded as `[]`, never `null`.
-- Printers carry `"simulated": true` when served by the mock provider; the web shows a "Simulada" badge.
+- Printers carry `"simulated": true` when the print server is simulated; the web shows a "Simulada" badge.
 - Every error has the same shape; `code` is stable and mapped to pt-BR messages by the web:
 
 ```json
@@ -158,9 +179,10 @@ Example printer:
 
 ```json
 {
-  "id": "mono-laser",
-  "name": "Laser P&B",
-  "model": "Simulated monochrome laser",
+  "id": "J3K7QW2M9XTB4RCV6NHD8PFZ5A",
+  "name": "Escritório",
+  "queueName": "mock-mono",
+  "model": "Simulated (mirrors the real M1132)",
   "status": "online",
   "simulated": true,
   "capabilities": {

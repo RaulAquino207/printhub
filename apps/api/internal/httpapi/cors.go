@@ -8,7 +8,7 @@ import (
 // Methods and request headers that browsers may use in cross-origin requests.
 // Keep them limited to what the API actually serves (ADR 0003).
 var (
-	corsAllowedMethods = strings.Join([]string{http.MethodGet, http.MethodPost}, ", ")
+	corsAllowedMethods = strings.Join([]string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete}, ", ")
 	corsAllowedHeaders = strings.Join([]string{"Content-Type", "X-Requested-With"}, ", ")
 )
 

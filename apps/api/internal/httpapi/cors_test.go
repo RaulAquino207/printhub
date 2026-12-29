@@ -21,7 +21,7 @@ func TestCORS(t *testing.T) {
 		preflightMethod string
 		wantStatus      int
 		wantAllowOrigin string
-		wantAllowMethod bool
+		wantMethods     string
 	}{
 		{
 			name:       "same-origin or non-browser request",
@@ -48,7 +48,7 @@ func TestCORS(t *testing.T) {
 			preflightMethod: http.MethodPost,
 			wantStatus:      http.StatusNoContent,
 			wantAllowOrigin: allowedOrigin,
-			wantAllowMethod: true,
+			wantMethods:     "GET, POST, PUT, DELETE",
 		},
 		{
 			name:            "preflight from unknown origin",
@@ -85,8 +85,8 @@ func TestCORS(t *testing.T) {
 			if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != wantCredentials {
 				t.Errorf("Access-Control-Allow-Credentials = %q, want %q", got, wantCredentials)
 			}
-			if got := rec.Header().Get("Access-Control-Allow-Methods") != ""; got != tt.wantAllowMethod {
-				t.Errorf("Access-Control-Allow-Methods present = %v, want %v", got, tt.wantAllowMethod)
+			if got := rec.Header().Get("Access-Control-Allow-Methods"); got != tt.wantMethods {
+				t.Errorf("Access-Control-Allow-Methods = %q, want %q", got, tt.wantMethods)
 			}
 			if got := rec.Header().Values("Vary"); len(got) == 0 || got[0] != "Origin" {
 				t.Errorf("Vary = %v, want it to start with Origin", got)

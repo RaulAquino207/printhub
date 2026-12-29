@@ -50,10 +50,8 @@ type config struct {
 	// cookieSecure sends the session cookie over HTTPS only. Off by default
 	// for http://localhost; must be on in production.
 	cookieSecure bool
-	// provider is "mock" (simulated printers, the default) or "cups".
+	// provider is "mock" (a simulated print server, the default) or "cups".
 	provider string
-	// cupsURL is the CUPS server, e.g. http://print-bridge:631.
-	cupsURL string
 	// cupsSimulated marks every CUPS printer as simulated, e.g. the dev
 	// container whose queues print to /dev/null.
 	cupsSimulated bool
@@ -71,12 +69,8 @@ func loadConfig() (config, error) {
 	}
 
 	provider := envOr("PRINTHUB_PRINTING_PROVIDER", "mock")
-	cupsURL := os.Getenv("PRINTHUB_CUPS_URL")
-	switch {
-	case provider != "mock" && provider != "cups":
+	if provider != "mock" && provider != "cups" {
 		return config{}, fmt.Errorf("PRINTHUB_PRINTING_PROVIDER must be mock or cups, got %q", provider)
-	case provider == "cups" && cupsURL == "":
-		return config{}, errors.New("PRINTHUB_CUPS_URL is required with PRINTHUB_PRINTING_PROVIDER=cups")
 	}
 
 	return config{
@@ -86,7 +80,6 @@ func loadConfig() (config, error) {
 		maxUploadBytes: int64(maxUploadMB) << 20,
 		cookieSecure:   os.Getenv("PRINTHUB_COOKIE_SECURE") == "true",
 		provider:       provider,
-		cupsURL:        cupsURL,
 		cupsSimulated:  os.Getenv("PRINTHUB_CUPS_SIMULATED") == "true",
 	}, nil
 }
@@ -109,22 +102,11 @@ type printingProvider interface {
 	worker.Provider
 }
 
-// newProvider returns the configured provider and its printers. With CUPS,
-// the printers are the server's queues, discovered once at startup.
-func newProvider(ctx context.Context, cfg config) ([]printer.Config, printingProvider, error) {
+func newProvider(cfg config) printingProvider {
 	if cfg.provider == "mock" {
-		configs, p := mock.Demo()
-		return configs, p, nil
+		return mock.Demo()
 	}
-	p, err := cups.New(cups.Options{URL: cfg.cupsURL, Simulated: cfg.cupsSimulated})
-	if err != nil {
-		return nil, nil, err
-	}
-	configs, err := p.Configs(ctx)
-	if err != nil {
-		return nil, nil, fmt.Errorf("discover CUPS printers at %s: %w", cfg.cupsURL, err)
-	}
-	return configs, p, nil
+	return cups.New(cfg.cupsSimulated)
 }
 
 func envOr(key, fallback string) string {
@@ -200,12 +182,9 @@ func run(logger *slog.Logger, out io.Writer) error {
 		return err
 	}
 
-	printerConfigs, provider, err := newProvider(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	logger.Info("printing provider ready", "provider", cfg.provider, "printers", len(printerConfigs))
-	printers := printer.NewRegistry(printerConfigs, provider)
+	provider := newProvider(cfg)
+	logger.Info("printing provider ready", "provider", cfg.provider)
+	printers := printer.NewRegistry(db, provider)
 
 	printWorker := worker.New(worker.Config{
 		Store:     db,
