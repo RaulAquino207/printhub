@@ -24,16 +24,24 @@ Creating a job must return immediately, but printing takes seconds or minutes an
 | Job status | Step |
 |---|---|
 | `queued` | Save `processing` → check the printer → open the document → `Submit` to the provider → save `submitted` with the provider job ID |
-| `processing` | Only possible after a crash (submission happens entirely under the lock) → `failed: interrupted` |
+| `processing` | Only possible after a crash (the previous step always moves the job out of it) → `failed: interrupted` |
 | `submitted` / `printing` | Ask the provider: pending → wait; processing → `printing`; completed → `completed`; failed → `failed: printer_error`; cancelled outside PrintHub → `cancelled`; unknown job → `failed: provider_lost_job` |
 
-Finished jobs have their document deleted. Failure reasons are stable codes (`printer_unavailable`, `document_missing`, `submit_failed`, `interrupted`, `provider_lost_job`, `printer_error`).
+Finished jobs have their document deleted. Failure reasons are stable codes (`printer_unavailable`, `document_missing`, `submit_failed`, `submit_timeout`, `interrupted`, `provider_lost_job`, `printer_error`).
 
 **Waking up.** The loop runs a pass, then `select`s on three channels: the context (stop), a ticker (every second), and a *wake* channel that `POST /jobs` signals through `Notify`. The wake channel has capacity 1 and `Notify` sends with `select … default`, so it never blocks: if a signal is already pending, another adds nothing. Because each pass reads the database, a missed signal only delays a job until the next tick — it can never lose it.
 
 **Restart recovery is not special code**: it is the first pass, which finds whatever the previous run left behind.
 
-**Concurrent cancellation.** `Cancel` runs in HTTP handler goroutines while the worker runs in its own. A mutex makes each job step (load → change → save) atomic with respect to `Cancel`: the worker reloads the job under the lock, and `Cancel` waits for an in-flight submission to finish, then cancels at the provider before recording `cancelled`. If the provider already finished the job, cancelling is refused (`409`) and the next pass records the real outcome.
+**Concurrent cancellation.** `Cancel` runs in HTTP handler goroutines while the worker runs in its own. A mutex makes each change of a job (load → change → save) atomic. If the provider already finished the job, cancelling is refused (`409`) and the next pass records the real outcome.
+
+**The mutex is never held during a call to the provider.** A print server may take long to answer, and everyone who needs the mutex would wait with it. So each side does its call without the lock, then takes the lock and *loads the job again*, because it may have changed:
+
+| Meanwhile | Result |
+|---|---|
+| The job is cancelled while the worker asks for its status | The late answer is ignored |
+| The worker sees the cancellation at the provider before `Cancel` records it | `Cancel` finds the job already cancelled and succeeds |
+| Someone cancels a job that is being sent | Refused at once (`409`): `processing` cannot be cancelled, so until it ends only the worker changes that job |
 
 **Shutdown order** (`main.go`):
 
@@ -42,7 +50,7 @@ Finished jobs have their document deleted. Failure reasons are stable codes (`pr
 3. The worker's own context is cancelled; `wg.Wait()` waits for its current step.
 4. The database closes last (deferred calls run in reverse order).
 
-A submission interrupted by shutdown stays `processing` and is failed as `interrupted` on the next start.
+A submission interrupted by shutdown stays `processing` and is failed as `interrupted` on the next start. One that the provider accepted at that moment is still saved: `context.WithoutCancel` gives the save a context that the shutdown does not cancel, with its own 2-second limit.
 
 **Orphan documents** (an upload stored but its job never saved, e.g. a crash in between) are removed by `CleanDocuments` before the HTTP server starts, so it never races with an upload.
 
@@ -91,7 +99,7 @@ defer func() {
 }()
 ```
 
-Tests drive the worker deterministically: real SQLite, real document storage and the real mock with a fake clock, calling `pass` directly and moving time forward — no `sleep` except in the one test that checks `Run` itself reacts to `Notify` and to cancellation.
+Tests drive the worker deterministically: real SQLite, real document storage and the real mock with a fake clock, calling `pass` directly and moving time forward — no `sleep` except in the one test that checks `Run` itself reacts to `Notify` and to cancellation. Tests that need several goroutines or long deadlines run in a `testing/synctest` bubble, where time is fake and moves only when every goroutine waits: 5 minutes pass in milliseconds.
 
 ## 5. Alternatives and trade-offs
 

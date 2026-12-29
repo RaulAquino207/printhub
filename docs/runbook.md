@@ -72,6 +72,7 @@ A failed job shows its reason in the print queue. In the logs and in the API it 
 | `printer_unavailable` | The printer was offline. Turn it on and print again |
 | `document_missing` | The uploaded file is gone. Send it again |
 | `submit_failed` | The printing provider refused the job. The log has the cause |
+| `submit_timeout` | The print server stopped answering while it got the job. Check whether it was printed before you send it again. If it happens often, check the server and its network |
 | `interrupted` | The API stopped while sending the job. Check whether it was printed before you send it again |
 | `provider_lost_job` | The provider no longer knows the job, for example after CUPS was reset. Check the paper, then send it again |
 | `printer_error` | The printer reported an error. Check paper, ink and jams |
