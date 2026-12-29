@@ -3,7 +3,6 @@ package printer
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"image"
 	_ "image/jpeg" // registers the format for image.Decode
@@ -74,11 +73,7 @@ func (r *Registry) checkPhoto(data []byte) (contentType, reason string) {
 	case "image/jpeg", "image/png":
 		return contentType, r.tryDecode(data)
 	case "image/webp":
-		// The standard library does not read WebP. Its header has the size of the
-		// rest of the file, which shows when a part is missing.
-		if size := binary.LittleEndian.Uint32(data[4:]); int(size) <= len(data)-8 {
-			return contentType, ""
-		}
+		return contentType, checkWebP(data)
 	}
 	return "", ReasonUnsupportedImage
 }
@@ -90,7 +85,7 @@ func (r *Registry) tryDecode(data []byte) (reason string) {
 	if err != nil {
 		return ReasonUnsupportedImage
 	}
-	if config.Width*config.Height > maxPhotoPixels {
+	if tooManyPixels(config.Width, config.Height) {
 		return ReasonTooManyPixels
 	}
 	r.decoding.Lock()
@@ -99,4 +94,8 @@ func (r *Registry) tryDecode(data []byte) (reason string) {
 		return ReasonUnsupportedImage
 	}
 	return ""
+}
+
+func tooManyPixels(width, height int) bool {
+	return int64(width)*int64(height) > maxPhotoPixels
 }

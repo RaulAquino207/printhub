@@ -138,6 +138,8 @@ func TestPhotoRefusals(t *testing.T) {
 		{"incomplete jpeg", "mono", "file", jpg.Bytes()[:jpg.Len()-1], 422, unsupported},
 		{"incomplete png", "mono", "file", photo[:len(photo)-1], 422, unsupported},
 		{"incomplete webp", "mono", "file", []byte("RIFF\x1a\x00\x00\x00WEBPVP8L"), 422, unsupported},
+		{"webp with an incomplete image", "mono", "file", []byte("RIFF\x0c\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00"), 422, unsupported},
+		{"webp with too many pixels", "mono", "file", []byte("RIFF\x12\x00\x00\x00WEBPVP8L\x05\x00\x00\x00\x2f\xff\xff\xff\x0f\x00"), 422, `"field":"file","reason":"too_many_pixels"`},
 		{"no file", "mono", "other", photo, 422, `"field":"file","reason":"required"`},
 		{"no printer", "nope", "file", photo, 404, notFound},
 	} {
