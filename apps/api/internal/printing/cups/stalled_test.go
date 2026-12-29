@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -164,7 +165,7 @@ func TestSubmitCancelledByTheCaller(t *testing.T) {
 func TestStalledCUPSDoesNotStopTheWorker(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
-		submissions := 0
+		var submissions atomic.Int32
 		provider := connect(t, func(w http.ResponseWriter, r *http.Request) {
 			req := readAll(t, r)
 			switch goipp.Op(req.Code) {
@@ -175,7 +176,7 @@ func TestStalledCUPSDoesNotStopTheWorker(t *testing.T) {
 				}, nil)
 			case goipp.OpPrintJob:
 				if r.URL.Path == queuePath("stalled") {
-					submissions++
+					submissions.Add(1)
 					hang(t)
 					return
 				}
@@ -256,8 +257,8 @@ func TestStalledCUPSDoesNotStopTheWorker(t *testing.T) {
 				t.Errorf("job %s = %+v, %v; want %s %q", id, j, err, want.status, want.reason)
 			}
 		}
-		if submissions != 1 {
-			t.Errorf("the stalled job was sent %d times, want 1", submissions)
+		if got := submissions.Load(); got != 1 {
+			t.Errorf("the stalled job was sent %d times, want 1", got)
 		}
 		if left, err := docs.IDs(); err != nil || len(left) != 0 {
 			t.Errorf("documents left: %v, %v", left, err)
