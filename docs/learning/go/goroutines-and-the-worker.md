@@ -42,10 +42,10 @@ Finished jobs have their document deleted. Failure reasons are stable codes (`pr
 | The job is cancelled while the worker asks for its status | The late answer is ignored |
 | A job is cancelled, or finishes, before its turn in the pass | The worker loads each job again before it asks, so it never asks a server that replaced the one of the job |
 | The worker reaches a job that `Cancel` is still cancelling at the provider | Skipped until the provider answers (see below) |
-| Someone cancels a job that is already being cancelled | Waits for the first `Cancel`, then `409`, because the job is cancelled |
+| Someone cancels a job that is already being cancelled | Refused at once (`409`), however the first `Cancel` ends, so the provider is asked once |
 | Someone cancels a job that is being sent | Refused at once (`409`): `processing` cannot be cancelled, so until it ends only the worker changes that job |
 
-**One owner during a cancellation.** The database cannot tell that a `Cancel` is waiting for the provider: the job is still `submitted` or `printing`. If the worker recorded an outcome at that moment, the job would be finished, and the user could change the print server or delete the printer while a request about it is on its way. So `Cancel` keeps the job in a map, `cancelling`, guarded by the same mutex. The worker leaves the jobs in it alone, and they stay unfinished until the provider answers. Each entry has a channel that closes at the end, which is how a second `Cancel` waits. A restart empties the map, and the first pass asks the provider how each job ended.
+**One owner during a cancellation.** The database cannot tell that a `Cancel` is waiting for the provider: the job is still `submitted` or `printing`. If the worker recorded an outcome at that moment, the job would be finished, and the user could change the print server or delete the printer while a request about it is on its way. So `Cancel` keeps the job in a map, `cancelling`, guarded by the same mutex. The worker leaves the jobs in it alone, and they stay unfinished until the provider answers. A second `Cancel` finds the job there and is refused. A restart empties the map, and the first pass asks the provider how each job ended.
 
 **Shutdown order** (`main.go`):
 

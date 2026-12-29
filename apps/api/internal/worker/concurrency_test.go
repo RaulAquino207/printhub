@@ -221,42 +221,44 @@ func (e *env) changePrinter(t *testing.T, id printer.ID) iter.Seq2[string, error
 	}
 }
 
-// The second Cancel of a job waits for the first one and does not reach the
-// provider, unless its caller gives up.
+// A Cancel is refused at once while another one of the same job waits for the
+// provider, however that one ends. A later Cancel follows the usual rules.
 func TestCancelTwice(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		e := newEnv(t)
-		e.queue(t, "j1", "ok")
-		e.w.pass(t.Context())
-		calls := 0
-		e.w.cfg.Provider = lateProvider{Provider: e.mock, cancel: func() error {
-			calls++
-			time.Sleep(5 * time.Second)
-			return nil
-		}}
-		start := time.Now()
-		var users sync.WaitGroup
-		users.Go(func() {
-			if j, err := e.w.Cancel(t.Context(), "j1"); err != nil || j.Status != job.StatusCancelled {
-				t.Errorf("first Cancel = %v, %v; want cancelled", j, err)
+	noAnswer := errors.New("no answer")
+	for name, tt := range map[string]struct {
+		answer error // of the provider to the first Cancel
+		first  error
+		later  error
+		calls  int // after the later Cancel
+	}{
+		"cancelled":        {nil, nil, ErrNotCancellable, 1},
+		"unknown job":      {printing.ErrUnknownJob, nil, ErrNotCancellable, 1},
+		"already finished": {printing.ErrJobFinished, ErrNotCancellable, ErrNotCancellable, 2},
+		"no answer":        {noAnswer, noAnswer, noAnswer, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.queue(t, "j1", "ok")
+			e.w.pass(t.Context())
+			calls := 0
+			e.w.cfg.Provider = lateProvider{Provider: e.mock, cancel: func() error {
+				if calls++; calls > 1 {
+					return tt.answer
+				}
+				if _, err := e.w.Cancel(t.Context(), "j1"); !errors.Is(err, ErrNotCancellable) || calls != 1 {
+					t.Errorf("second Cancel: err = %v after %d provider calls, want ErrNotCancellable after 1", err, calls)
+				}
+				return tt.answer
+			}}
+
+			if _, err := e.w.Cancel(t.Context(), "j1"); !errors.Is(err, tt.first) {
+				t.Errorf("first Cancel: err = %v, want %v", err, tt.first)
+			}
+			if _, err := e.w.Cancel(t.Context(), "j1"); !errors.Is(err, tt.later) || calls != tt.calls {
+				t.Errorf("later Cancel: err = %v after %d provider calls, want %v after %d", err, calls, tt.later, tt.calls)
 			}
 		})
-		synctest.Wait()
-		users.Go(func() {
-			if _, err := e.w.Cancel(t.Context(), "j1"); !errors.Is(err, ErrNotCancellable) || time.Since(start) != 5*time.Second {
-				t.Errorf("second Cancel: err = %v after %v, want ErrNotCancellable after 5s", err, time.Since(start))
-			}
-		})
-		ctx, stop := context.WithTimeout(t.Context(), time.Second)
-		defer stop()
-		if _, err := e.w.Cancel(ctx, "j1"); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != time.Second {
-			t.Errorf("impatient Cancel: err = %v after %v, want its deadline after 1s", err, time.Since(start))
-		}
-		users.Wait()
-		if calls != 1 {
-			t.Errorf("the provider was asked %d times, want 1", calls)
-		}
-	})
+	}
 }
 
 // The provider may have cancelled the job of a caller that went away.
