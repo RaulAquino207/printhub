@@ -30,7 +30,8 @@ const fieldMessages: Record<Field, Record<string, string>> = {
   file: {
     required: "Escolha a foto de novo.",
     unsupported_image:
-      "Este arquivo não é uma foto JPG, PNG ou WebP. Escolha outro.",
+      "Este arquivo não é uma foto JPG, PNG ou WebP, ou está danificado. Escolha outro.",
+    too_many_pixels: "A foto passa de 25 megapixels. Escolha uma menor.",
   },
 }
 
@@ -113,7 +114,9 @@ export function photoProblem({
   type,
   size,
 }: Pick<File, "type" | "size">): string | undefined {
-  if (!PHOTO_TYPES.includes(type)) return fieldMessages.file.unsupported_image
+  // Without a type, the API decides by the content.
+  if (type && !PHOTO_TYPES.includes(type))
+    return fieldMessages.file.unsupported_image
   if (size > MAX_PHOTO_BYTES) return PHOTO_TOO_LARGE
 }
 

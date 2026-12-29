@@ -60,7 +60,13 @@ describe("explainFailure", () => {
       new ApiError(422, "validation_failed", [
         { field: "file", reason: "unsupported_image" },
       ]),
-      "Este arquivo não é uma foto JPG, PNG ou WebP. Escolha outro.",
+      "Este arquivo não é uma foto JPG, PNG ou WebP, ou está danificado. Escolha outro.",
+    ],
+    [
+      new ApiError(422, "validation_failed", [
+        { field: "file", reason: "too_many_pixels" },
+      ]),
+      "A foto passa de 25 megapixels. Escolha uma menor.",
     ],
   ])(
     "says the printer was saved when its photo is refused (%#)",
@@ -104,7 +110,8 @@ it.each([
   ["image/png", MAX_PHOTO_BYTES + 1, /5 MB/],
   ["image/gif", 1, /JPG, PNG ou WebP/],
   ["image/svg+xml", 1, /JPG, PNG ou WebP/],
-  ["", 1, /JPG, PNG ou WebP/],
+  ["", 1, undefined],
+  ["", MAX_PHOTO_BYTES + 1, /5 MB/],
 ])("checks a photo before sending it (%#)", (type, size, problem) => {
   const result = photoProblem({ type, size })
   if (problem) expect(result).toMatch(problem)
