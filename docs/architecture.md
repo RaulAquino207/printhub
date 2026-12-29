@@ -88,7 +88,7 @@ The contract is versioned JSON under `/api/v1`. The web adapts the options it sh
 
 - **Print server** — one address, `http(s)://host[:port]`, saved in the database. It may be off: the API starts anyway and asks it again on every request, so nothing needs a restart.
 - **Printer** — registered by the user: `ID` (random), `Name` and `Destination` (the print server and one of its queues). `Model`, `Status` and capabilities come from the provider each time. Has many jobs. Two printers never share a queue.
-- **Photo** — optional, one per printer: a JPEG, PNG or still WebP of up to 5 MB and 25 megapixels, recognized by its content. An incomplete file is refused, so it never replaces a good photo. JPEG and PNG are decoded to check that; for WebP, which the standard library cannot decode, the size of every part must fit the file, so damaged image data of the right size is not noticed. It is stored in the database, so a backup has it. Its version changes with every new photo and is part of the address the web uses, so the browser never shows the old one.
+- **Photo** — optional, one per printer: a JPEG, PNG or still WebP of up to 5 MB and 25 megapixels, recognized by its content. An incomplete file is refused, so it never replaces a good photo. JPEG and PNG are decoded to check that; the standard library cannot decode WebP, so there every part that the image needs must be present and complete, but damage inside the compressed data or the metadata is not noticed. It is stored in the database, so a backup has it. Its version changes with every new photo and is part of the address the web uses, so the browser never shows the old one.
 
 | Printer status | Meaning |
 |---|---|

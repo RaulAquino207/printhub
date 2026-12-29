@@ -9,6 +9,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"math/rand/v2"
 	"slices"
 	"testing"
 
@@ -99,8 +100,7 @@ func TestSetPhotoChecksTheContent(t *testing.T) {
 
 // riff makes a file of chunks with the right sizes.
 func riff(chunks ...[]byte) []byte {
-	body := append([]byte("WEBP"), bytes.Join(chunks, nil)...)
-	return chunk("RIFF", body)
+	return chunk("RIFF", append([]byte("WEBP"), bytes.Join(chunks, nil)...))
 }
 
 func chunk(name string, content []byte) []byte {
@@ -109,66 +109,187 @@ func chunk(name string, content []byte) []byte {
 	return append(b, make([]byte, len(content)%2)...)
 }
 
-func canvas(width, height int) []byte {
-	b := binary.LittleEndian.AppendUint32(make([]byte, 4), uint32(width-1))[:7]
+// Features of vp8x.
+const (
+	animation = 0x02
+	xmp       = 0x04
+	exif      = 0x08
+	alpha     = 0x10
+	icc       = 0x20
+)
+
+func vp8x(features byte, width, height int) []byte {
+	b := binary.LittleEndian.AppendUint32([]byte{features, 0, 0, 0}, uint32(width-1))[:7]
 	return chunk("VP8X", binary.LittleEndian.AppendUint32(b, uint32(height-1))[:10])
 }
 
-func lossy(width, height int) []byte {
-	b := binary.LittleEndian.AppendUint16([]byte("\x10\x00\x00\x9d\x01\x2a"), uint16(width))
-	return chunk("VP8 ", append(binary.LittleEndian.AppendUint16(b, uint16(height)), "data"...))
+func lossy(width, height int, data string) []byte {
+	const visibleKeyFrame, firstPart = 0x10, 1
+	b := []byte{visibleKeyFrame | firstPart<<5, 0, 0, 0x9d, 0x01, 0x2a}
+	b = binary.LittleEndian.AppendUint16(b, uint16(width))
+	return chunk("VP8 ", append(binary.LittleEndian.AppendUint16(b, uint16(height)), data...))
 }
 
-func lossless(width, height int) []byte {
+func lossless(width, height int, data string) []byte {
 	b := binary.LittleEndian.AppendUint32([]byte{0x2f}, uint32(width-1|(height-1)<<14))
-	return chunk("VP8L", append(b, "data"...))
+	return chunk("VP8L", append(b, data...))
+}
+
+// with changes one byte of the content of a chunk.
+func with(chunk []byte, at int, value byte) []byte {
+	changed := bytes.Clone(chunk)
+	changed[len("VP8X")+4+at] = value
+	return changed
 }
 
 func TestSetPhotoChecksWebP(t *testing.T) {
 	ctx := context.Background()
 	registry := newRegistry(t, fakeProvider{}, "", "online")
-	profile := chunk("ICCP", []byte("odd"))
+	profile, camera := chunk("ICCP", []byte("odd")), chunk("EXIF", []byte("even"))
+	other := chunk("C2PA", []byte("any"))
+	image, plain := lossy(3, 3, "data"), vp8x(0, 3, 3)
+	raw := func(size int) []byte { return chunk("ALPH", make([]byte, 1+size)) }
 
-	for _, test := range []struct {
-		name   string
-		data   []byte
-		reason string // "" when the file is accepted
-	}{
-		{"lossy", riff(lossy(5000, 5000)), ""},
-		{"lossless", riff(lossless(5000, 5000)), ""},
-		{"extended", riff(canvas(5000, 5000), profile, lossy(5000, 5000)), ""},
-		{"lossy, too many pixels", riff(lossy(5000, 5001)), printer.ReasonTooManyPixels},
-		{"lossless, too many pixels", riff(lossless(5001, 5000)), printer.ReasonTooManyPixels},
-		{"canvas with too many pixels", riff(canvas(5000, 5001), lossy(1, 1)), printer.ReasonTooManyPixels},
-		{"largest canvas", riff(canvas(1<<24, 1<<24), lossy(1, 1)), printer.ReasonTooManyPixels},
-		{"image larger than its canvas", riff(canvas(1, 1), lossy(5001, 5000)), printer.ReasonTooManyPixels},
-		{"no image", riff(canvas(1, 1), profile), printer.ReasonUnsupportedImage},
-		{"image without a size", riff(lossy(0, 1)), printer.ReasonUnsupportedImage},
-		{"image without its start code", riff(chunk("VP8 ", bytes.Repeat([]byte{1}, 20))), printer.ReasonUnsupportedImage},
-		{"incomplete chunk after the image", riff(lossy(1, 1), []byte("EXIF")), printer.ReasonUnsupportedImage},
-		{"animated", riff(canvas(1, 1), chunk("ANMF", append(make([]byte, 16), lossy(1, 1)...))), printer.ReasonUnsupportedImage},
+	for reason, files := range map[string]map[string][]byte{
+		"": {
+			"lossy":                         riff(lossy(5000, 5000, "data")),
+			"lossless":                      riff(lossless(5000, 5000, "data")),
+			"extended":                      riff(vp8x(0, 5000, 5000), lossy(5000, 5000, "data")),
+			"raw transparency":              riff(vp8x(alpha, 3, 3), raw(9), image),
+			"lossless with transparency":    riff(vp8x(alpha, 3, 3), lossless(3, 3, "data")),
+			"reserved bits":                 riff(with(with(plain, 0, 0xc1), 3, 0xff), image),
+			"chunks that are not announced": riff(plain, other, profile, image, camera, camera, other),
+		},
+		printer.ReasonTooManyPixels: {
+			"lossy":    riff(lossy(5000, 5001, "data")),
+			"lossless": riff(lossless(5001, 5000, "data")),
+			"largest":  riff(lossless(1<<14, 1<<14, "data")),
+			"extended": riff(vp8x(0, 5000, 5001), lossy(5000, 5001, "data")),
+		},
+		printer.ReasonUnsupportedImage: {
+			"no chunks":                      riff(),
+			"other chunk first":              riff(other, image),
+			"data after the file":            append(riff(plain, image), camera...),
+			"simple file with another chunk": riff(image, camera),
+			"no image":                       riff(plain, other),
+			"two images":                     riff(plain, image, lossless(3, 3, "data")),
+			"two headers":                    riff(plain, plain, image),
+			"short header":                   riff(chunk("VP8X", plain[8:16]), image),
+			"long header":                    riff(chunk("VP8X", append(bytes.Clone(plain[8:]), 0, 0)), image),
+			"canvas of another width":        riff(vp8x(0, 4, 3), image),
+			"canvas of another height":       riff(vp8x(0, 3, 4), image),
+			"animated":                       riff(vp8x(animation, 3, 3), chunk("ANMF", append(make([]byte, 16), image...))),
+			"animated with an image":         riff(vp8x(animation, 3, 3), image),
+			"color profile after the image":  riff(vp8x(icc, 3, 3), image, profile),
+			"transparency after the image":   riff(vp8x(alpha, 3, 3), image, raw(9)),
+			"transparency not next to image": riff(vp8x(alpha, 3, 3), raw(9), other, image),
+			"two transparencies":             riff(vp8x(alpha, 3, 3), raw(9), raw(9), image),
+			"transparency of a lossless":     riff(vp8x(alpha, 3, 3), raw(9), lossless(3, 3, "data")),
+			"short raw transparency":         riff(vp8x(alpha, 3, 3), raw(8), image),
+			"empty transparency":             riff(vp8x(alpha, 3, 3), with(raw(0), 0, 1), image),
+			"unknown transparency":           riff(vp8x(alpha, 3, 3), with(raw(9), 0, 2), image),
+			"lossy, not a key frame":         riff(with(image, 0, 0x31)),
+			"lossy, unknown profile":         riff(with(image, 0, 0x38)),
+			"lossy, not visible":             riff(with(image, 0, 0x20)),
+			"lossy, empty first part":        riff(with(image, 0, 0x10)),
+			"lossy, only the first part":     riff(lossy(3, 3, "d")),
+			"lossy, wrong start code":        riff(with(image, 3, 0)),
+			"lossy, no width":                riff(lossy(0, 3, "data")),
+			"lossy, no height":               riff(lossy(3, 0, "data")),
+			"lossless, wrong signature":      riff(with(lossless(3, 3, "data"), 0, 0)),
+			"lossless, unknown version":      riff(with(lossless(3, 3, "data"), 4, 0x20)),
+			"lossless, only the header":      riff(lossless(3, 3, "")),
+		},
 	} {
-		_, err := registry.SetPhoto(ctx, "id-online", test.data)
-		if test.reason == "" && err != nil || test.reason != "" && !refusedAs(err, test.reason) {
-			t.Errorf("%s: err = %v, want %q", test.name, err, test.reason)
+		for name, data := range files {
+			_, err := registry.SetPhoto(ctx, "id-online", data)
+			if reason == "" && err != nil || reason != "" && !refusedAs(err, reason) {
+				t.Errorf("%s: err = %v, want %q", name, err, reason)
+			}
 		}
+	}
+}
+
+// Any still WebP is accepted. Without its end, one of its chunks or a zero that
+// fills a chunk it is refused, also when its header has the size of what is left.
+func TestSetPhotoRefusesIncompleteWebP(t *testing.T) {
+	ctx := context.Background()
+	registry := newRegistry(t, fakeProvider{}, "", "online")
+	refused := func(data []byte, saved, change string, at int) {
+		if _, err := registry.SetPhoto(ctx, "id-online", data); !refusedAs(err, printer.ReasonUnsupportedImage) {
+			t.Errorf("%s at %d of %q: err = %v, want unsupported_image", change, at, saved, err)
+		}
+	}
+	for seed := range uint64(100) {
+		chunks := randomWebP(rand.New(rand.NewPCG(seed, 0)))
+		whole := riff(chunks...)
+		version, err := registry.SetPhoto(ctx, "id-online", whole)
+		if err != nil {
+			t.Errorf("%q: %v", whole, err)
+			continue
+		}
+
+		for size := range whole {
+			refused(whole[:size], string(whole), "cut", size)
+			if size >= 8 {
+				refused(withFileSize(whole[:size]), string(whole), "cut with a new size", size)
+			}
+		}
+		end := len("RIFF....WEBP")
+		for i, c := range chunks {
+			end += len(c)
+			if string(c[:4]) != "C2PA" {
+				refused(riff(slices.Delete(slices.Clone(chunks), i, i+1)...), string(whole), "no chunk", i)
+			}
+			if size := binary.LittleEndian.Uint32(c[4:]); size%2 == 1 {
+				refused(withFileSize(slices.Delete(bytes.Clone(whole), end-1, end)), string(whole), "no zero", end)
+				filled := bytes.Clone(whole)
+				filled[end-1] = 1
+				refused(filled, string(whole), "one for zero", end)
+			}
+		}
+
+		if got, err := registry.Photo(ctx, "id-online"); err != nil || got.Version != version || !bytes.Equal(got.Data, whole) {
+			t.Fatalf("a refused photo replaced %q: %v", whole, err)
+		}
+	}
+}
+
+func withFileSize(data []byte) []byte {
+	changed := bytes.Clone(data)
+	binary.LittleEndian.PutUint32(changed[4:], uint32(len(data)-8))
+	return changed
+}
+
+// randomWebP returns the chunks of a still image, with parts of any size. Only a
+// C2PA chunk is not needed; it is never the last one.
+func randomWebP(rnd *rand.Rand) [][]byte {
+	data := func() string { return "some data"[:2+rnd.IntN(8)] }
+	width, height := 1+rnd.IntN(9), 1+rnd.IntN(9)
+	isLossy := rnd.IntN(2) == 0
+	image := lossless(width, height, data())
+	if isLossy {
+		image = lossy(width, height, data())
 	}
 
-	// A file cut at any point does not replace the photo saved last, not even when
-	// its header has the size of what is left.
-	saved, err := registry.Photo(ctx, "id-online")
-	if err != nil {
-		t.Fatal(err)
-	}
-	whole := saved.Data
-	for size := 8; size < len(whole); size++ {
-		cut := bytes.Clone(whole[:size])
-		binary.LittleEndian.PutUint32(cut[4:], uint32(size-8))
-		if _, err := registry.SetPhoto(ctx, "id-online", cut); !refusedAs(err, printer.ReasonUnsupportedImage) {
-			t.Errorf("cut at %d of %d bytes: err = %v, want unsupported_image", size, len(whole), err)
+	var features byte
+	var chunks [][]byte
+	maybe := func(feature byte, c []byte) {
+		if rnd.IntN(2) == 0 {
+			features |= feature
+			chunks = append(chunks, c)
 		}
 	}
-	if got, err := registry.Photo(ctx, "id-online"); err != nil || got.Version != saved.Version || !bytes.Equal(got.Data, whole) {
-		t.Errorf("a refused photo replaced the saved one: %v", err)
+	maybe(0, chunk("C2PA", []byte(data())))
+	maybe(icc, chunk("ICCP", []byte(data())))
+	if isLossy {
+		maybe(alpha, chunk("ALPH", append([]byte{byte(rnd.IntN(2))}, make([]byte, width*height)...)))
 	}
+	chunks = append(chunks, image)
+	maybe(exif, chunk("EXIF", []byte(data())))
+	maybe(xmp, chunk("XMP ", []byte(data())))
+	if len(chunks) == 1 {
+		return chunks
+	}
+	return slices.Insert(chunks, 0, vp8x(features, width, height))
 }

@@ -139,7 +139,9 @@ func TestPhotoRefusals(t *testing.T) {
 		{"incomplete png", "mono", "file", photo[:len(photo)-1], 422, unsupported},
 		{"incomplete webp", "mono", "file", []byte("RIFF\x1a\x00\x00\x00WEBPVP8L"), 422, unsupported},
 		{"webp with an incomplete image", "mono", "file", []byte("RIFF\x0c\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00"), 422, unsupported},
-		{"webp with too many pixels", "mono", "file", []byte("RIFF\x12\x00\x00\x00WEBPVP8L\x05\x00\x00\x00\x2f\xff\xff\xff\x0f\x00"), 422, `"field":"file","reason":"too_many_pixels"`},
+		{"webp without its last byte", "mono", "file", []byte("RIFF\x19\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00\x2f\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07"), 422, unsupported},
+		{"webp with a short header", "mono", "file", []byte("RIFF\x22\x00\x00\x00WEBPVP8X\x08\x00\x00\x00" + strings.Repeat("\x00", 8) + "VP8L\x06\x00\x00\x00\x2f\x00\x00\x00\x00\x00"), 422, unsupported},
+		{"webp with too many pixels", "mono", "file", []byte("RIFF\x12\x00\x00\x00WEBPVP8L\x06\x00\x00\x00\x2f\xff\xff\xff\x0f\x00"), 422, `"field":"file","reason":"too_many_pixels"`},
 		{"no file", "mono", "other", photo, 422, `"field":"file","reason":"required"`},
 		{"no printer", "nope", "file", photo, 404, notFound},
 	} {

@@ -1,69 +1,145 @@
 package printer
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"slices"
+)
+
+// The features that a VP8X chunk announces.
+const (
+	webpAnimation = 0x02
+	webpXMP       = 0x04
+	webpEXIF      = 0x08
+	webpAlpha     = 0x10
+	webpICC       = 0x20
+)
+
+// webpChunk is one part of a WebP file.
+type webpChunk struct {
+	name    string // four letters
+	content []byte
+}
 
 // checkWebP does what tryDecode does for the other formats, as far as the
-// standard library allows: it cannot decode WebP. A WebP file is a list of
-// chunks that say their size, so a missing part shows without decoding.
+// standard library allows: it cannot decode WebP. It accepts only a file with
+// every part that a still image needs (RFC 9649), each one complete. Damage
+// inside the compressed data does not show.
 func checkWebP(data []byte) (reason string) {
-	_, content, _, ok := nextChunk(data)
-	if !ok || len(content) < len("WEBP") {
+	chunks, ok := webpChunks(data)
+	if !ok || len(chunks) == 0 {
 		return ReasonUnsupportedImage
 	}
-	hasImage := false
-	rest := content[len("WEBP"):]
-	for len(rest) > 0 {
-		var name string
-		var chunk []byte
-		if name, chunk, rest, ok = nextChunk(rest); !ok {
-			return ReasonUnsupportedImage
-		}
-		width, height := webpSize(name, chunk)
-		if tooManyPixels(width, height) {
-			return ReasonTooManyPixels
-		}
-		if name != "VP8X" && width > 0 && height > 0 {
-			hasImage = true
-		}
+	var width, height int
+	if first := chunks[0]; first.name == "VP8X" {
+		width, height, ok = extendedSize(first.content, chunks[1:])
+	} else {
+		width, height, ok = bitstreamSize(first)
+		ok = ok && len(chunks) == 1
 	}
-	if !hasImage {
+	if !ok {
 		return ReasonUnsupportedImage
+	}
+	if tooManyPixels(width, height) {
+		return ReasonTooManyPixels
 	}
 	return ""
 }
 
-// nextChunk splits the first chunk from the rest: a name of four letters, the
-// size of the content, and the content, filled up to an even size. It is not ok
-// when the data ends before the chunk does.
-func nextChunk(data []byte) (name string, content, rest []byte, ok bool) {
-	const header = 8
-	if len(data) < header {
-		return "", nil, nil, false
+// webpChunks splits a file into its chunks: a name, the size of the content, the
+// content, and a zero when that size is odd. It is not ok unless the sizes
+// match the file exactly.
+func webpChunks(data []byte) (chunks []webpChunk, ok bool) {
+	const fileHeader, header = 12, 8
+	if len(data) < fileHeader || string(data[:4]) != "RIFF" || string(data[8:fileHeader]) != "WEBP" ||
+		uint64(binary.LittleEndian.Uint32(data[4:])) != uint64(len(data)-8) {
+		return nil, false
 	}
-	size := binary.LittleEndian.Uint32(data[4:])
-	if uint64(size) > uint64(len(data)-header) {
-		return "", nil, nil, false
+	for rest := data[fileHeader:]; len(rest) > 0; {
+		if len(rest) < header {
+			return nil, false
+		}
+		name, body := string(rest[:4]), rest[header:]
+		size := uint64(binary.LittleEndian.Uint32(rest[4:]))
+		padded := size + size%2
+		if padded > uint64(len(body)) || padded > size && body[size] != 0 {
+			return nil, false
+		}
+		chunks = append(chunks, webpChunk{name, body[:size]})
+		rest = body[padded:]
 	}
-	end := header + int(size)
-	return string(data[:4]), data[header:end], data[min(end+end%2, len(data)):], true
+	return chunks, true
 }
 
-// webpSize reads the size of the image from the chunks that have it: the canvas
-// (VP8X) and the image itself, lossy (VP8) or lossless (VP8L). It is zero for
-// the other chunks.
-func webpSize(name string, chunk []byte) (width, height int) {
-	switch {
-	case name == "VP8X" && len(chunk) >= 10:
-		return 1 + uint24(chunk[4:]), 1 + uint24(chunk[7:])
-	case name == "VP8 " && len(chunk) >= 10 && string(chunk[3:6]) == "\x9d\x01\x2a":
-		const mask = 1<<14 - 1
-		return int(binary.LittleEndian.Uint16(chunk[6:])) & mask, int(binary.LittleEndian.Uint16(chunk[8:])) & mask
-	case name == "VP8L" && len(chunk) >= 5 && chunk[0] == 0x2f:
-		const mask = 1<<14 - 1
-		bits := int(binary.LittleEndian.Uint32(chunk[1:]) & (1<<28 - 1))
-		return 1 + bits&mask, 1 + bits>>14
+// extendedSize reads the size of a still image from the chunks after VP8X. It is
+// not ok when a part of the image is missing, repeated or in the wrong place.
+// Other chunks are ignored, as the RFC asks.
+func extendedSize(vp8x []byte, chunks []webpChunk) (width, height int, ok bool) {
+	image := slices.IndexFunc(chunks, func(c webpChunk) bool { return c.name == "VP8 " || c.name == "VP8L" })
+	if len(vp8x) != 10 || image < 0 {
+		return 0, 0, false
 	}
-	return 0, 0
+	width, height, ok = bitstreamSize(chunks[image])
+	if !ok || width != 1+uint24(vp8x[4:]) || height != 1+uint24(vp8x[7:]) {
+		return 0, 0, false
+	}
+
+	// The transparency of a lossy image comes just before it. A lossless image
+	// has its own.
+	lossy := chunks[image].name == "VP8 "
+	hasAlpha := lossy && image > 0 && chunks[image-1].name == "ALPH"
+	before, after := chunks[:image], chunks[image+1:]
+	if hasAlpha {
+		if !completeAlpha(chunks[image-1].content, width*height) {
+			return 0, 0, false
+		}
+		before = chunks[:image-1]
+	}
+
+	missing := func(feature byte, found bool) bool { return vp8x[0]&feature != 0 && !found }
+	metadata := slices.Concat(before, after)
+	ok = vp8x[0]&webpAnimation == 0 &&
+		!missing(webpICC, hasChunk(before, "ICCP")) &&
+		!missing(webpAlpha, hasAlpha || !lossy) &&
+		!missing(webpEXIF, hasChunk(metadata, "EXIF")) &&
+		!missing(webpXMP, hasChunk(metadata, "XMP ")) &&
+		!hasChunk(metadata, "VP8X", "ALPH", "VP8 ", "VP8L")
+	return width, height, ok
+}
+
+func hasChunk(chunks []webpChunk, names ...string) bool {
+	return slices.ContainsFunc(chunks, func(c webpChunk) bool { return slices.Contains(names, c.name) })
+}
+
+// bitstreamSize reads the header of an image, lossy (VP8, RFC 6386) or lossless
+// (VP8L). It is not ok when no compressed data follows the header.
+func bitstreamSize(chunk webpChunk) (width, height int, ok bool) {
+	const sizeMask = 1<<14 - 1
+	b := chunk.content
+	switch {
+	case chunk.name == "VP8 " && len(b) > 10 && string(b[3:6]) == "\x9d\x01\x2a":
+		tag := uint24(b)
+		stillImage := tag&1 == 0 && tag>>1&7 <= 3 && tag>>4&1 == 1 // key frame, known profile, visible
+		firstPart := tag >> 5                                      // the rest of the image follows it
+		width = int(binary.LittleEndian.Uint16(b[6:])) & sizeMask
+		height = int(binary.LittleEndian.Uint16(b[8:])) & sizeMask
+		return width, height, stillImage && firstPart > 0 && 10+firstPart < len(b) && width > 0 && height > 0
+	case chunk.name == "VP8L" && len(b) > 5 && b[0] == 0x2f:
+		bits := binary.LittleEndian.Uint32(b[1:])
+		version := bits >> 29
+		return 1 + int(bits&sizeMask), 1 + int(bits>>14&sizeMask), version == 0
+	}
+	return 0, 0, false
+}
+
+// completeAlpha checks the transparency of a lossy image: a header and one byte
+// for each pixel, or compressed data.
+func completeAlpha(alpha []byte, pixels int) bool {
+	if len(alpha) < 2 {
+		return false
+	}
+	const uncompressed, lossless = 0, 1
+	compression := alpha[0] & 3
+	return compression == lossless || compression == uncompressed && len(alpha)-1 >= pixels
 }
 
 func uint24(b []byte) int {
