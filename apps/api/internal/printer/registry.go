@@ -72,6 +72,8 @@ type Provider interface {
 type Registry struct {
 	store    Store
 	provider Provider
+	// decoding lets one photo at a time use memory; see maxPhotoPixels.
+	decoding sync.Mutex
 }
 
 // NewRegistry returns a Registry of the printers in store.

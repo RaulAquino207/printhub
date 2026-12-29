@@ -3,9 +3,11 @@ package printer
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
-	"image/jpeg"
-	"image/png"
+	"image"
+	_ "image/jpeg" // registers the format for image.Decode
+	_ "image/png"  // registers the format for image.Decode
 	"net/http"
 	"time"
 )
@@ -13,8 +15,17 @@ import (
 // MaxPhotoBytes is the largest photo accepted.
 const MaxPhotoBytes = 5 << 20
 
-// ReasonUnsupportedImage means the file is not a JPEG, PNG or WebP image.
-const ReasonUnsupportedImage = "unsupported_image"
+// maxPhotoPixels bounds the memory to decode a photo: a small file can hold a
+// huge image.
+const maxPhotoPixels = 25_000_000
+
+const (
+	// ReasonUnsupportedImage means the file is not a complete JPEG, PNG or WebP
+	// image.
+	ReasonUnsupportedImage = "unsupported_image"
+	// ReasonTooManyPixels means the image has more than 25 megapixels.
+	ReasonTooManyPixels = "too_many_pixels"
+)
 
 var (
 	// ErrPhotoNotFound means the printer has no photo or does not exist.
@@ -37,9 +48,9 @@ func (r *Registry) SetPhoto(ctx context.Context, id ID, data []byte) (version st
 	if len(data) > MaxPhotoBytes {
 		return "", ErrPhotoTooLarge
 	}
-	contentType, ok := imageType(data)
-	if !ok {
-		return "", &ValidationError{Fields: []FieldError{{"file", ReasonUnsupportedImage}}}
+	contentType, reason := r.checkPhoto(data)
+	if reason != "" {
+		return "", &ValidationError{Fields: []FieldError{{"file", reason}}}
 	}
 	return r.store.SetPrinterPhoto(ctx, id, contentType, data, time.Now())
 }
@@ -55,20 +66,37 @@ func (r *Registry) DeletePhoto(ctx context.Context, id ID) error {
 	return r.store.DeletePrinterPhoto(ctx, id)
 }
 
-// imageType tells the type of an image by its content, never by its name or by
-// what the browser says. The standard library does not read WebP, so only its
-// signature is checked.
-func imageType(data []byte) (contentType string, ok bool) {
+// checkPhoto tells the type of an image by its content, never by its name or by
+// what the browser says, or the reason to refuse it.
+func (r *Registry) checkPhoto(data []byte) (contentType, reason string) {
 	contentType = http.DetectContentType(data)
-	var err error
 	switch contentType {
-	case "image/jpeg":
-		_, err = jpeg.DecodeConfig(bytes.NewReader(data))
-	case "image/png":
-		_, err = png.DecodeConfig(bytes.NewReader(data))
+	case "image/jpeg", "image/png":
+		return contentType, r.tryDecode(data)
 	case "image/webp":
-	default:
-		return "", false
+		// The standard library does not read WebP. Its header has the size of the
+		// rest of the file, which shows when a part is missing.
+		if size := binary.LittleEndian.Uint32(data[4:]); int(size) <= len(data)-8 {
+			return contentType, ""
+		}
 	}
-	return contentType, err == nil
+	return "", ReasonUnsupportedImage
+}
+
+// tryDecode decodes the whole image, because a file that was cut still has a
+// good header.
+func (r *Registry) tryDecode(data []byte) (reason string) {
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return ReasonUnsupportedImage
+	}
+	if config.Width*config.Height > maxPhotoPixels {
+		return ReasonTooManyPixels
+	}
+	r.decoding.Lock()
+	defer r.decoding.Unlock()
+	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+		return ReasonUnsupportedImage
+	}
+	return ""
 }

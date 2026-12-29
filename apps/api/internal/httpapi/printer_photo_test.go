@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"mime/multipart"
 	"net/http"
@@ -118,6 +119,11 @@ func TestPhotoRefusals(t *testing.T) {
 	e := newTestEnv(t)
 	photo := pngPhoto(t, 1)
 	version := e.savePhoto(t, "mono", photo)
+	const unsupported = `"field":"file","reason":"unsupported_image"`
+	var jpg bytes.Buffer
+	if err := jpeg.Encode(&jpg, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
 	overLimit := append(bytes.Clone(photo), make([]byte, printer.MaxPhotoBytes)...)
 
 	for _, test := range []struct {
@@ -128,7 +134,10 @@ func TestPhotoRefusals(t *testing.T) {
 	}{
 		{"too large", "mono", "file", overLimit, 413, `"code":"file_too_large"`},
 		{"far too large", "mono", "file", make([]byte, printer.MaxPhotoBytes+2*multipartOverhead), 413, `"code":"file_too_large"`},
-		{"not an image", "mono", "file", []byte("<html>"), 422, `"field":"file","reason":"unsupported_image"`},
+		{"not an image", "mono", "file", []byte("<html>"), 422, unsupported},
+		{"incomplete jpeg", "mono", "file", jpg.Bytes()[:jpg.Len()-1], 422, unsupported},
+		{"incomplete png", "mono", "file", photo[:len(photo)-1], 422, unsupported},
+		{"incomplete webp", "mono", "file", []byte("RIFF\x1a\x00\x00\x00WEBPVP8L"), 422, unsupported},
 		{"no file", "mono", "other", photo, 422, `"field":"file","reason":"required"`},
 		{"no printer", "nope", "file", photo, 404, notFound},
 	} {
@@ -141,4 +150,7 @@ func TestPhotoRefusals(t *testing.T) {
 	e.want(t, "DELETE", "/printers/nope/photo", "", 404, notFound)
 	e.want(t, "GET", "/printers/nope/photo", "", 404, `"code":"photo_not_found"`)
 	e.want(t, "GET", "/printers/mono", "", 200, `"photoVersion":"`+version+`"`) // the good photo stays
+	if rec := serve(t, e.signedIn, "/api/v1/printers/mono/photo"); !bytes.Equal(rec.Body.Bytes(), photo) {
+		t.Errorf("a refused photo changed the saved one: %d with %d bytes", rec.Code, rec.Body.Len())
+	}
 }

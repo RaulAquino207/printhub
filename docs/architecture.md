@@ -88,7 +88,7 @@ The contract is versioned JSON under `/api/v1`. The web adapts the options it sh
 
 - **Print server** — one address, `http(s)://host[:port]`, saved in the database. It may be off: the API starts anyway and asks it again on every request, so nothing needs a restart.
 - **Printer** — registered by the user: `ID` (random), `Name` and `Destination` (the print server and one of its queues). `Model`, `Status` and capabilities come from the provider each time. Has many jobs. Two printers never share a queue.
-- **Photo** — optional, one per printer: a JPEG, PNG or WebP of up to 5 MB, recognized by its content. It is stored in the database, so a backup has it. Its version changes with every new photo and is part of the address the web uses, so the browser never shows the old one.
+- **Photo** — optional, one per printer: a JPEG, PNG or WebP of up to 5 MB and 25 megapixels, recognized by its content. An incomplete file is refused, so it never replaces a good photo. It is stored in the database, so a backup has it. Its version changes with every new photo and is part of the address the web uses, so the browser never shows the old one.
 
 | Printer status | Meaning |
 |---|---|
@@ -174,7 +174,7 @@ Every `/api/v1` route except login and setup requires a session (`401 unauthenti
 { "error": { "code": "printer_not_found", "message": "printer not found" } }
 ```
 
-Validation errors (`422`) also list every invalid field with a stable reason, e.g. `file`/`not_pdf`, `file`/`unsupported_image`, `printerId`/`unavailable`, `colorMode`/`unsupported`:
+Validation errors (`422`) also list every invalid field with a stable reason, e.g. `file`/`not_pdf`, `file`/`unsupported_image`, `file`/`too_many_pixels`, `printerId`/`unavailable`, `colorMode`/`unsupported`:
 
 ```json
 { "error": { "code": "validation_failed", "message": "the request has invalid fields",
