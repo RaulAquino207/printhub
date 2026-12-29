@@ -35,10 +35,10 @@ Each call has a 10-second deadline, except `Print-Job`. A big document on slow W
 
 | Limit | Ends |
 |---|---|
-| 30 s without progress | A server that stops reading the document, or does not finish its answer after the last byte |
+| 30 s without progress | A server that stops reading the document, or stops answering |
 | 5 minutes in total | A submission that keeps moving but never ends |
 
-Progress is a block of the document read by the HTTP client, which only reads the next one when the connection took the last. Both limits give `printing.ErrSubmitTimeout`: CUPS may have the document, so the job fails and is not sent again.
+Progress is a block of the document read by the HTTP client, which only reads the next one when the connection took the last, or a part of the answer that arrives. Both limits give `printing.ErrSubmitTimeout`: CUPS may have the document, so the job fails and is not sent again.
 
 **Selection** (`cmd/printhub-api`): `PRINTHUB_PRINTING_PROVIDER=mock|cups`. The server address is saved in the database (`PUT /api/v1/print-server`) and reaches the provider in every call, so changing it needs no restart and the API starts with the server off. The user registers each printer and links it to a queue. CUPS ignores case in the ASCII letters of queue names, so PrintHub does too (`printer.QueueKey`). `PRINTHUB_CUPS_SIMULATED=true` marks every printer as simulated — mandatory for the development container, so the UI never presents its queues as real hardware.
 

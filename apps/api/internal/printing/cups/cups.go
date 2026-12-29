@@ -79,15 +79,22 @@ type statusError struct{ status goipp.Status }
 func (e statusError) Error() string { return "cups: " + e.status.String() }
 
 // do sends an IPP request to a path of the server and returns the decoded
-// response. doc, if not nil, is streamed after the IPP message (Print-Job).
-func (p *Provider) do(ctx context.Context, server, path string, req *goipp.Message, doc io.Reader) (*goipp.Message, error) {
+// response.
+func (p *Provider) do(ctx context.Context, server, path string, req *goipp.Message) (*goipp.Message, error) {
+	return p.send(ctx, server, path, req, nil, func() {})
+}
+
+// send is do for a request with a document, if doc is not nil: it is streamed
+// after the IPP message. send calls progress when a part of the document leaves
+// and when a part of the response arrives.
+func (p *Provider) send(ctx context.Context, server, path string, req *goipp.Message, doc io.Reader, progress func()) (*goipp.Message, error) {
 	payload, err := req.EncodeBytes()
 	if err != nil {
 		return nil, fmt.Errorf("cups: encode request: %w", err)
 	}
 	var body io.Reader = bytes.NewReader(payload)
 	if doc != nil {
-		body = io.MultiReader(body, doc)
+		body = io.MultiReader(body, progressReader{doc, progress})
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, server+path, body)
@@ -102,12 +109,13 @@ func (p *Provider) do(ctx context.Context, server, path string, req *goipp.Messa
 		return nil, fmt.Errorf("cups: %w", err)
 	}
 	defer resp.Body.Close()
+	progress()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("cups: HTTP %s", resp.Status)
 	}
 
 	var msg goipp.Message
-	if err := msg.Decode(resp.Body); err != nil {
+	if err := msg.Decode(progressReader{resp.Body, progress}); err != nil {
 		return nil, fmt.Errorf("cups: decode response: %w", err)
 	}
 	// Success statuses are 0x0000-0x00ff (e.g. "ok, ignored attributes").
@@ -131,7 +139,7 @@ func (p *Provider) Queues(ctx context.Context, server string) ([]printer.Queue, 
 	req.Operation.Add(goipp.MakeAttr("requested-attributes", goipp.TagKeyword,
 		goipp.String("printer-name"), goipp.String("printer-info"), goipp.String("printer-make-and-model")))
 
-	resp, err := p.do(ctx, server, "/", req, nil)
+	resp, err := p.do(ctx, server, "/", req)
 	if hasStatus(err, goipp.StatusErrorNotFound) {
 		return nil, nil // how CUPS says that it has no queues
 	}
@@ -174,7 +182,7 @@ func (p *Provider) Inspect(ctx context.Context, d printer.Destination) (printer.
 		goipp.String("orientation-requested-supported"), goipp.String("sides-supported"),
 		goipp.String("copies-supported"), goipp.String("page-ranges-supported")))
 
-	resp, err := p.do(ctx, d.Server, queuePath(d.Queue), req, nil)
+	resp, err := p.do(ctx, d.Server, queuePath(d.Queue), req)
 	if hasStatus(err, goipp.StatusErrorNotFound) {
 		return printer.QueueState{}, printing.ErrQueueNotFound
 	}
@@ -286,7 +294,7 @@ func (r progressReader) Read(b []byte) (int, error) {
 // Submit sends the document to the queue with Print-Job and returns the CUPS
 // job ID. The document is streamed after the IPP message, never buffered. It
 // returns printing.ErrSubmitTimeout when the server stops taking the document
-// or does not answer after it.
+// or stops answering.
 func (p *Provider) Submit(ctx context.Context, to printer.Destination, doc io.Reader, opts printer.Options) (string, error) {
 	ctx, cancelMax := context.WithTimeoutCause(ctx, submitMax, printing.ErrSubmitTimeout)
 	defer cancelMax()
@@ -296,7 +304,7 @@ func (p *Provider) Submit(ctx context.Context, to printer.Destination, doc io.Re
 	defer idle.Stop()
 	// The transport may read the document a last time after Submit returned.
 	// That restarts the timer, which then cancels a context nobody uses.
-	doc = progressReader{doc, func() { idle.Reset(submitIdle) }}
+	progress := func() { idle.Reset(submitIdle) }
 
 	req := p.newRequest(goipp.OpPrintJob)
 	req.Operation.Add(goipp.MakeAttr("printer-uri", goipp.TagURI, goipp.String(ippURI(to.Server, queuePath(to.Queue)))))
@@ -307,7 +315,7 @@ func (p *Provider) Submit(ctx context.Context, to printer.Destination, doc io.Re
 		req.Job.Add(attr)
 	}
 
-	resp, err := p.do(ctx, to.Server, queuePath(to.Queue), req, doc)
+	resp, err := p.send(ctx, to.Server, queuePath(to.Queue), req, doc, progress)
 	switch {
 	case hasStatus(err, goipp.StatusErrorNotAcceptingJobs), hasStatus(err, goipp.StatusErrorNotFound):
 		return "", printing.ErrPrinterUnavailable
@@ -393,7 +401,7 @@ func (p *Provider) JobStatus(ctx context.Context, server, jobID string) (printin
 	req.Operation.Add(goipp.MakeAttr("requested-attributes", goipp.TagKeyword,
 		goipp.String("job-state"), goipp.String("job-state-message")))
 
-	resp, err := p.do(ctx, server, "/jobs", req, nil)
+	resp, err := p.do(ctx, server, "/jobs", req)
 	if hasStatus(err, goipp.StatusErrorNotFound) {
 		return printing.JobStatus{}, printing.ErrUnknownJob
 	}
@@ -430,7 +438,7 @@ func (p *Provider) Cancel(ctx context.Context, server, jobID string) error {
 	if err != nil {
 		return err
 	}
-	_, err = p.do(ctx, server, "/jobs", req, nil)
+	_, err = p.do(ctx, server, "/jobs", req)
 	switch {
 	case hasStatus(err, goipp.StatusErrorNotFound):
 		return printing.ErrUnknownJob

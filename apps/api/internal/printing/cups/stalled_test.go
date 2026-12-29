@@ -1,6 +1,7 @@
 package cups
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -56,7 +57,7 @@ func readAll(t *testing.T, r *http.Request) *goipp.Message {
 	return &req
 }
 
-func answer(w http.ResponseWriter, req *goipp.Message, printerAttrs, jobAttrs goipp.Attributes) {
+func answer(w io.Writer, req *goipp.Message, printerAttrs, jobAttrs goipp.Attributes) {
 	resp := goipp.NewResponse(goipp.DefaultVersion, goipp.StatusOk, req.RequestID)
 	resp.Printer, resp.Job = printerAttrs, jobAttrs
 	resp.Encode(w)
@@ -87,6 +88,25 @@ func TestSubmitDeadlines(t *testing.T) {
 		answer(w, &req, nil, jobID42)
 	}
 
+	// Sends the headers, then n halves of the answer, one part every 20 seconds.
+	answersHalves := func(n int) func(*testing.T, http.ResponseWriter, *http.Request) {
+		return func(t *testing.T, w http.ResponseWriter, r *http.Request) {
+			var body bytes.Buffer
+			answer(&body, readAll(t, r), nil, jobID42)
+			half := body.Len()/2 + 1
+			time.Sleep(20 * time.Second)
+			w.(http.Flusher).Flush()
+			for range n {
+				time.Sleep(20 * time.Second)
+				w.Write(body.Next(half))
+				w.(http.Flusher).Flush()
+			}
+			if body.Len() > 0 {
+				hang(t)
+			}
+		}
+	}
+
 	for _, tt := range []struct {
 		name    string
 		doc     func() io.Reader
@@ -106,6 +126,8 @@ func TestSubmitDeadlines(t *testing.T) {
 			w.(http.Flusher).Flush()
 			hang(t)
 		}, printing.ErrSubmitTimeout, submitIdle},
+		{"server stops after a slow half of the answer", small, answersHalves(1), printing.ErrSubmitTimeout, 40*time.Second + submitIdle},
+		{"slow answer that arrives", small, answersHalves(2), nil, 60 * time.Second},
 		{"document moves but never ends", endless, slow, printing.ErrSubmitTimeout, submitMax},
 		{"slow server that works", big, slow, nil, 130 * time.Second},
 	} {
@@ -237,8 +259,15 @@ func TestStalledCUPSDoesNotStopTheWorker(t *testing.T) {
 		if j, err := w.Cancel(ctx, "c"); err != nil || j.Status != job.StatusCancelled {
 			t.Errorf("cancel a queued job = %v, %v; want cancelled", j, err)
 		}
-		if err := db.DeletePrinter(ctx, "stalled"); !errors.Is(err, printer.ErrActiveJobs) {
-			t.Errorf("delete the printer in use: err = %v, want ErrActiveJobs", err)
+		changes := map[string]func() error{
+			"change the server":  func() error { return db.SetPrintServerURL(ctx, "http://other", time.Now()) },
+			"link another queue": func() error { return db.UpdatePrinter(ctx, "stalled", "stalled", "other", time.Now()) },
+			"delete the printer": func() error { return db.DeletePrinter(ctx, "stalled") },
+		}
+		for change, try := range changes {
+			if err := try(); !errors.Is(err, printer.ErrActiveJobs) {
+				t.Errorf("%s during the submission: err = %v, want ErrActiveJobs", change, err)
+			}
 		}
 		if waited := time.Since(start); waited != 0 {
 			t.Errorf("waited %v for the stalled server", waited)
@@ -263,8 +292,10 @@ func TestStalledCUPSDoesNotStopTheWorker(t *testing.T) {
 		if left, err := docs.IDs(); err != nil || len(left) != 0 {
 			t.Errorf("documents left: %v, %v", left, err)
 		}
-		if err := db.DeletePrinter(ctx, "stalled"); err != nil {
-			t.Errorf("delete the printer afterwards: %v", err)
+		for _, change := range []string{"change the server", "link another queue", "delete the printer"} {
+			if err := changes[change](); err != nil {
+				t.Errorf("%s afterwards: %v", change, err)
+			}
 		}
 	})
 }
