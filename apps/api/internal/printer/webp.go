@@ -5,13 +5,12 @@ import (
 	"slices"
 )
 
-// The features that a VP8X chunk announces.
+// The features that the VP8X chunk of a still image can announce.
 const (
-	webpAnimation = 0x02
-	webpXMP       = 0x04
-	webpEXIF      = 0x08
-	webpAlpha     = 0x10
-	webpICC       = 0x20
+	webpXMP   = 0x04
+	webpEXIF  = 0x08
+	webpAlpha = 0x10
+	webpICC   = 0x20
 )
 
 // webpChunk is one part of a WebP file.
@@ -71,7 +70,8 @@ func webpChunks(data []byte) (chunks []webpChunk, ok bool) {
 }
 
 // extendedSize reads the size of a still image from the chunks after VP8X. It is
-// not ok when a part of the image is missing, repeated or in the wrong place.
+// not ok when a part of the image is missing, repeated or in the wrong place, or
+// with an unknown feature or a part of an animation: browsers do not open those.
 // Other chunks are ignored, as the RFC asks.
 func extendedSize(vp8x []byte, chunks []webpChunk) (width, height int, ok bool) {
 	image := slices.IndexFunc(chunks, func(c webpChunk) bool { return c.name == "VP8 " || c.name == "VP8L" })
@@ -95,14 +95,14 @@ func extendedSize(vp8x []byte, chunks []webpChunk) (width, height int, ok bool) 
 		before = chunks[:image-1]
 	}
 
+	anywhere := func(names ...string) bool { return hasChunk(before, names...) || hasChunk(after, names...) }
 	missing := func(feature byte, found bool) bool { return vp8x[0]&feature != 0 && !found }
-	metadata := slices.Concat(before, after)
-	ok = vp8x[0]&webpAnimation == 0 &&
+	ok = vp8x[0]&^(webpXMP|webpEXIF|webpAlpha|webpICC) == 0 &&
 		!missing(webpICC, hasChunk(before, "ICCP")) &&
 		!missing(webpAlpha, hasAlpha || !lossy) &&
-		!missing(webpEXIF, hasChunk(metadata, "EXIF")) &&
-		!missing(webpXMP, hasChunk(metadata, "XMP ")) &&
-		!hasChunk(metadata, "VP8X", "ALPH", "VP8 ", "VP8L")
+		!missing(webpEXIF, anywhere("EXIF")) &&
+		!missing(webpXMP, anywhere("XMP ")) &&
+		!anywhere("VP8X", "ANIM", "ANMF", "ALPH", "VP8 ", "VP8L")
 	return width, height, ok
 }
 

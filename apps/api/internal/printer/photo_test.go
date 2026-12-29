@@ -157,7 +157,7 @@ func TestSetPhotoChecksWebP(t *testing.T) {
 			"extended":                      riff(vp8x(0, 5000, 5000), lossy(5000, 5000, "data")),
 			"raw transparency":              riff(vp8x(alpha, 3, 3), raw(9), image),
 			"lossless with transparency":    riff(vp8x(alpha, 3, 3), lossless(3, 3, "data")),
-			"reserved bits":                 riff(with(with(plain, 0, 0xc1), 3, 0xff), image),
+			"reserved bits":                 riff(with(plain, 3, 0xff), image),
 			"chunks that are not announced": riff(plain, other, profile, image, camera, camera, other),
 		},
 		printer.ReasonTooManyPixels: {
@@ -179,6 +179,11 @@ func TestSetPhotoChecksWebP(t *testing.T) {
 			"canvas of another width":        riff(vp8x(0, 4, 3), image),
 			"canvas of another height":       riff(vp8x(0, 3, 4), image),
 			"animated":                       riff(vp8x(animation, 3, 3), chunk("ANMF", append(make([]byte, 16), image...))),
+			"animation in a still image":     riff(plain, chunk("ANIM", make([]byte, 6)), image),
+			"empty frame in a still image":   riff(plain, chunk("ANMF", nil), image),
+			"unknown feature, first bit":     riff(vp8x(0x01, 3, 3), image),
+			"unknown feature, seventh bit":   riff(vp8x(0x40, 3, 3), image),
+			"unknown feature, last bit":      riff(vp8x(0x80, 3, 3), image),
 			"animated with an image":         riff(vp8x(animation, 3, 3), image),
 			"color profile after the image":  riff(vp8x(icc, 3, 3), image, profile),
 			"transparency after the image":   riff(vp8x(alpha, 3, 3), image, raw(9)),
@@ -210,8 +215,9 @@ func TestSetPhotoChecksWebP(t *testing.T) {
 	}
 }
 
-// Any still WebP is accepted. Without its end, one of its chunks or a zero that
-// fills a chunk it is refused, also when its header has the size of what is left.
+// Any still WebP is accepted. It is refused with a part of an animation, and
+// without its end, one of its chunks or a zero that fills a chunk, also when its
+// header has the size of what is left.
 func TestSetPhotoRefusesIncompleteWebP(t *testing.T) {
 	ctx := context.Background()
 	registry := newRegistry(t, fakeProvider{}, "", "online")
@@ -238,6 +244,9 @@ func TestSetPhotoRefusesIncompleteWebP(t *testing.T) {
 		end := len("RIFF....WEBP")
 		for i, c := range chunks {
 			end += len(c)
+			for _, name := range []string{"ANIM", "ANMF"} {
+				refused(riff(slices.Insert(slices.Clone(chunks), i+1, chunk(name, nil))...), string(whole), name, i+1)
+			}
 			if string(c[:4]) != "C2PA" {
 				refused(riff(slices.Delete(slices.Clone(chunks), i, i+1)...), string(whole), "no chunk", i)
 			}
