@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -137,29 +138,170 @@ func TestCancelDuringPoll(t *testing.T) {
 	}
 }
 
-// The worker may see at the provider a cancellation that Cancel is still
-// waiting for.
+// While the provider cancels a job, only Cancel changes it: whatever the worker
+// sees or already asked, the job stays unfinished, so nobody can change its
+// server or its printer.
 func TestPollDuringCancel(t *testing.T) {
+	submitted := []job.Status{job.StatusQueued, job.StatusProcessing, job.StatusSubmitted}
+	noAnswer := errors.New("no answer")
+	for name, tt := range map[string]struct {
+		printed time.Duration // since the submission
+		late    error         // replaces the provider's answer to Cancel
+		want    error
+		last    job.Status // after the next pass
+	}{
+		"cancelled":        {0, nil, nil, job.StatusCancelled},
+		"unknown job":      {0, printing.ErrUnknownJob, nil, job.StatusCancelled},
+		"already finished": {time.Minute, nil, ErrNotCancellable, job.StatusCompleted},
+		"no answer":        {0, noAnswer, noAnswer, job.StatusCancelled},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.queue(t, "j1", "ok")
+			e.w.pass(t.Context())
+			e.clock.advance(tt.printed)
+
+			cancelling, release, cancelled := make(chan struct{}), make(chan struct{}), make(chan error)
+			polls := 0
+			e.w.cfg.Provider = lateProvider{
+				Provider: e.mock,
+				status: func() error {
+					if polls++; polls > 1 {
+						return nil
+					}
+					go func() {
+						_, err := e.w.Cancel(t.Context(), "j1")
+						cancelled <- err
+					}()
+					<-cancelling
+					return printing.ErrUnknownJob // the provider forgot the cancelled job
+				},
+				cancel: func() error {
+					close(cancelling)
+					<-release
+					return tt.late
+				},
+			}
+
+			e.w.pass(t.Context()) // asked before Cancel, answered during it
+			e.w.pass(t.Context()) // starts during it
+			if got := statuses(e.job(t, "j1")); !slices.Equal(got, submitted) || polls != 1 {
+				t.Errorf("during Cancel: history %v after %d polls, want %v after 1", got, polls, submitted)
+			}
+			for change, err := range e.changePrinter(t, "ok") {
+				if !errors.Is(err, printer.ErrActiveJobs) {
+					t.Errorf("%s during Cancel: err = %v, want ErrActiveJobs", change, err)
+				}
+			}
+			close(release)
+			if err := <-cancelled; !errors.Is(err, tt.want) {
+				t.Errorf("Cancel: err = %v, want %v", err, tt.want)
+			}
+
+			e.w.pass(t.Context())
+			if got := statuses(e.job(t, "j1")); !slices.Equal(got, append(submitted[:3:3], tt.last)) {
+				t.Errorf("history = %v, want %v and then %s", got, submitted, tt.last)
+			}
+			for change, err := range e.changePrinter(t, "ok") {
+				if err != nil {
+					t.Errorf("%s afterwards: %v", change, err)
+				}
+			}
+		})
+	}
+}
+
+// changePrinter tries everything that an unfinished job of the printer forbids.
+func (e *env) changePrinter(t *testing.T, id printer.ID) iter.Seq2[string, error] {
+	ctx := t.Context()
+	return func(yield func(string, error) bool) {
+		_ = yield("change the server", e.store.SetPrintServerURL(ctx, "http://other", e.clock.now())) &&
+			yield("link another queue", e.store.UpdatePrinter(ctx, id, string(id), "q-other", e.clock.now())) &&
+			yield("delete the printer", e.store.DeletePrinter(ctx, id))
+	}
+}
+
+// The second Cancel of a job waits for the first one and does not reach the
+// provider, unless its caller gives up.
+func TestCancelTwice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		e.queue(t, "j1", "ok")
+		e.w.pass(t.Context())
+		calls := 0
+		e.w.cfg.Provider = lateProvider{Provider: e.mock, cancel: func() error {
+			calls++
+			time.Sleep(5 * time.Second)
+			return nil
+		}}
+		start := time.Now()
+		var users sync.WaitGroup
+		users.Go(func() {
+			if j, err := e.w.Cancel(t.Context(), "j1"); err != nil || j.Status != job.StatusCancelled {
+				t.Errorf("first Cancel = %v, %v; want cancelled", j, err)
+			}
+		})
+		synctest.Wait()
+		users.Go(func() {
+			if _, err := e.w.Cancel(t.Context(), "j1"); !errors.Is(err, ErrNotCancellable) || time.Since(start) != 5*time.Second {
+				t.Errorf("second Cancel: err = %v after %v, want ErrNotCancellable after 5s", err, time.Since(start))
+			}
+		})
+		ctx, stop := context.WithTimeout(t.Context(), time.Second)
+		defer stop()
+		if _, err := e.w.Cancel(ctx, "j1"); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != time.Second {
+			t.Errorf("impatient Cancel: err = %v after %v, want its deadline after 1s", err, time.Since(start))
+		}
+		users.Wait()
+		if calls != 1 {
+			t.Errorf("the provider was asked %d times, want 1", calls)
+		}
+	})
+}
+
+// The provider may have cancelled the job of a caller that went away.
+func TestCancelWhenTheCallerLeaves(t *testing.T) {
 	e := newEnv(t)
 	e.queue(t, "j1", "ok")
 	e.w.pass(t.Context())
-	e.w.cfg.Provider = lateProvider{Provider: e.mock, cancel: func() error {
-		e.w.pass(t.Context())
+	ctx, leave := context.WithCancel(t.Context())
+	e.w.cfg.Provider = lateProvider{Provider: e.mock, cancel: func() error { leave(); return nil }}
+
+	if _, err := e.w.Cancel(ctx, "j1"); err != nil || e.job(t, "j1").Status != job.StatusCancelled {
+		t.Errorf("Cancel: err = %v, job %s; want cancelled", err, e.job(t, "j1").Status)
+	}
+}
+
+// A pass works on the jobs that it listed at the start. One that finished since
+// then is not looked up on the server that replaced its own.
+func TestPassSkipsJobsFinishedMeanwhile(t *testing.T) {
+	e := newEnv(t)
+	e.queue(t, "j1", "ok")
+	e.queue(t, "j2", "ok")
+	e.w.pass(t.Context())
+	polls := 0
+	e.w.cfg.Provider = lateProvider{Provider: e.mock, status: func() error {
+		polls++
+		for _, id := range []job.ID{"j1", "j2"} {
+			if _, err := e.w.Cancel(t.Context(), id); err != nil {
+				t.Errorf("Cancel %s: %v", id, err)
+			}
+		}
+		if err := e.store.SetPrintServerURL(t.Context(), "http://other", e.clock.now()); err != nil {
+			t.Errorf("change the server: %v", err)
+		}
 		return nil
 	}}
 
-	if j, err := e.w.Cancel(t.Context(), "j1"); err != nil || j.Status != job.StatusCancelled {
-		t.Fatalf("Cancel = %v, %v; want cancelled", j, err)
-	}
-	want := []job.Status{job.StatusQueued, job.StatusProcessing, job.StatusSubmitted, job.StatusCancelled}
-	if got := statuses(e.job(t, "j1")); !slices.Equal(got, want) {
-		t.Errorf("history = %v, want %v", got, want)
+	e.w.pass(t.Context())
+	if polls != 1 {
+		t.Errorf("asked about %d jobs, want only the first", polls)
 	}
 }
 
 // Generated cases: whatever the order of answers, cancellations and failures,
 // every job follows the lifecycle, a finished job never changes, nothing is
-// sent twice and a printer in use cannot be deleted.
+// sent twice, and the server and the printer of an unfinished job stay the same.
 func TestRandomInterleavings(t *testing.T) {
 	const cases, jobs = 40, 6
 	for seed := range uint64(cases) {
@@ -215,11 +357,12 @@ func TestRandomInterleavings(t *testing.T) {
 			users.Go(func() {
 				for range 10 {
 					pause(10 * time.Second)
-					before := e.unfinished(t)
-					err := e.store.SetPrintServerURL(t.Context(), fmt.Sprintf("http://pi-%d", random(1000)), time.Now())
-					// Jobs only finish, so one that is unfinished afterwards was too.
-					if len(before) > 0 && len(e.unfinished(t)) > 0 && !errors.Is(err, printer.ErrActiveJobs) {
-						t.Errorf("seed %d: address changed with unfinished jobs: %v", seed, err)
+					for change, err := range e.changePrinter(t, "ok") {
+						// Jobs only finish, so one that is unfinished afterwards was too.
+						inUse := slices.ContainsFunc(e.unfinished(t), func(j *job.Job) bool { return j.Printer.ID == "ok" })
+						if inUse && !errors.Is(err, printer.ErrActiveJobs) {
+							t.Errorf("seed %d: %s with an unfinished job: err = %v", seed, change, err)
+						}
 					}
 				}
 			})
