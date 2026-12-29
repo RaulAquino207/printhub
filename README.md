@@ -35,6 +35,8 @@ moon run api:dev web:dev       # http://localhost:3000, with the API on http://l
 
 The first time, open <http://localhost:3000> and create your account. The page asks for the `setup_code` that the API printed in the terminal. Forgot the password later? See the [runbook](docs/runbook.md#forgotten-password).
 
+Then open **Impressoras**, save the address of the print server and register a printer. The default print server is simulated: any address works, such as `http://localhost:631`, and nothing is printed on paper.
+
 Both reload when a file changes; `Ctrl+C` stops them. How the tools fit together: [proto-and-moon.md](docs/learning/infra/proto-and-moon.md).
 
 ### Settings
@@ -67,7 +69,7 @@ PRINTHUB_PRINTING_PROVIDER=cups PRINTHUB_CUPS_SIMULATED=true \
 moon run api:cups-down
 ```
 
-Then save `http://localhost:6631` as the print server and register a printer for each queue ([API](docs/architecture.md#api)). The virtual queues print to `/dev/null`. See [docs/learning/infra/ipp-and-cups.md](docs/learning/infra/ipp-and-cups.md).
+Then open **Impressoras**, save `http://localhost:6631` as the print server and register a printer for each queue. The virtual queues print to `/dev/null`. See [docs/learning/infra/ipp-and-cups.md](docs/learning/infra/ipp-and-cups.md).
 
 ## Test
 

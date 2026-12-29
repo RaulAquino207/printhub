@@ -121,7 +121,7 @@ function JobRow({ job, onChange }: { job: Job; onChange: () => void }) {
   return (
     <li className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:gap-6">
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <PrinterImage printerId={job.printer.id} size="sm" />
+        <PrinterImage size="sm" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="truncate font-medium">{job.document.name}</span>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">

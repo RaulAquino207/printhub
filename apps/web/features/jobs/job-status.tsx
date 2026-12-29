@@ -79,7 +79,7 @@ export function JobStatusPanel({
       className="flex max-w-2xl flex-col gap-6 rounded-xl border bg-card p-6"
     >
       <div className="flex items-center gap-4">
-        <PrinterImage printerId={job.printer.id} />
+        <PrinterImage />
         <div className="flex min-w-0 flex-col gap-1">
           <h2 id="job-status-heading" className="text-lg font-semibold">
             Trabalho de impressão

@@ -11,7 +11,7 @@ PrintHub API (Ubuntu server) ──IPP :631──> print-bridge (Pi Zero WH, CUP
                                                                                  └────> HP Color LaserJet CP1215
 ```
 
-PrintHub talks to the Pi with `PRINTHUB_PRINTING_PROVIDER=cups` and the print server address `http://<pi>:631`, saved in PrintHub. Each PrintHub printer is linked to a CUPS **queue by its name**, so avoid renaming the queues `hp-m1132` and `hp-cp1215`: a renamed queue must be linked again.
+PrintHub talks to the Pi with `PRINTHUB_PRINTING_PROVIDER=cups` and the print server address `http://<pi>:631`, saved on the **Impressoras** page. Each PrintHub printer is linked to a CUPS **queue by its name**, so avoid renaming the queues `hp-m1132` and `hp-cp1215`: a renamed queue must be linked again.
 
 ## What you need
 
@@ -136,7 +136,7 @@ curl -s http://print-bridge.local:631/printers/ | head    # CUPS answers
 PRINTHUB_PRINTING_PROVIDER=cups moon run api:dev web:dev
 ```
 
-Save `http://print-bridge.local:631` as the print server and register a printer for each queue.
+Open **Impressoras**, save `http://print-bridge.local:631` as the print server and register a printer for each queue.
 
 Do **not** set `PRINTHUB_CUPS_SIMULATED` here: these are the real printers. In the UI both printers must appear without the "Simulada" badge, with the capabilities CUPS reports (color only on the CP1215).
 
