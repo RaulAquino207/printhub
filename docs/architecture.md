@@ -35,6 +35,7 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | When a print job is accepted | `job/service.go` (`ValidateRequest`) |
 | Which print options are valid | `printer/options.go` (`Validate`) |
 | How a printer is registered, linked to a queue or removed | `printer/registry.go`, its rules in `printer/validate.go` and `store/printers.go` |
+| Which photos are accepted | `printer/photo.go`; early checks in `features/printers/messages.ts` (`photoProblem`) |
 | The print server address and its queues | `printer/server.go` |
 | The job states and what can follow each one | `job/job.go` |
 | When jobs are sent, checked, cancelled or cleaned up | `worker/worker.go` |
@@ -51,6 +52,7 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | The new print job screen | `features/jobs/new-print-job.tsx` |
 | The print queue screen | `features/jobs/print-queue.tsx` |
 | The printers screen | `features/printers/printers-screen.tsx`, with one file per part |
+| The photo or icon of a printer | `features/printers/printer-image.tsx`; choosing it in `features/printers/photo-field.tsx` |
 | The text of the printers screen and its errors | `features/printers/messages.ts` |
 | The text or icon of a printer status | `features/printers/printer-status.tsx` |
 | The text or icon of a job status, or an error message | `features/jobs/messages.ts`, `features/jobs/job-status-label.tsx` |
@@ -60,9 +62,9 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 
 | Component | Location | Responsibility | Status |
 |---|---|---|---|
-| Web | `apps/web` | Next.js App Router UI in pt-BR: new print job, print queue, printers | Implemented: shell, API status, new print job flow (upload, options, live status, cancel), approximate document preview (pdf.js), JPG/PNG converted to PDF in the browser, print queue, print server and printer registration |
+| Web | `apps/web` | Next.js App Router UI in pt-BR: new print job, print queue, printers | Implemented: shell, API status, new print job flow (upload, options, live status, cancel), approximate document preview (pdf.js), JPG/PNG converted to PDF in the browser, print queue, print server and printer registration with photos |
 | API | `apps/api` | Go + Chi HTTP API: printers, capabilities, uploads, jobs, auth | Implemented |
-| Database | SQLite file owned by the API (`PRINTHUB_DATA_DIR/printhub.db`) | Jobs and their history, the print server address, the registered printers, users and sessions. The state of each printer comes from the provider, not from the database | Implemented |
+| Database | SQLite file owned by the API (`PRINTHUB_DATA_DIR/printhub.db`) | Jobs and their history, the print server address, the registered printers and their photos, users and sessions. The state of each printer comes from the provider, not from the database | Implemented |
 | Authentication | `apps/api/internal/auth` + `/api/v1/auth/*` | One account, created in the web app with a code from the API log; bcrypt passwords, 30-day sessions in an HttpOnly cookie, CSRF checks | Implemented |
 | Job worker | `apps/api/internal/worker`, one goroutine in the API process | Moves jobs through their lifecycle, talks to the provider, recovers interrupted jobs, removes finished documents | Implemented |
 | Mock provider | `apps/api/internal/printing/mock` | A simulated print server that answers at any address: queues, capabilities, success, failure, offline, cancellation | Implemented (Simulated): jobs take 2 s queued + 5 s printing; the queue `mock-faulty` always fails |
@@ -86,6 +88,7 @@ The contract is versioned JSON under `/api/v1`. The web adapts the options it sh
 
 - **Print server** — one address, `http(s)://host[:port]`, saved in the database. It may be off: the API starts anyway and asks it again on every request, so nothing needs a restart.
 - **Printer** — registered by the user: `ID` (random), `Name` and `Destination` (the print server and one of its queues). `Model`, `Status` and capabilities come from the provider each time. Has many jobs. Two printers never share a queue.
+- **Photo** — optional, one per printer: a JPEG, PNG or WebP of up to 5 MB, recognized by its content. It is stored in the database, so a backup has it. Its version changes with every new photo and is part of the address the web uses, so the browser never shows the old one.
 
 | Printer status | Meaning |
 |---|---|
@@ -99,7 +102,7 @@ The contract is versioned JSON under `/api/v1`. The web adapts the options it sh
 - **Options** — what the user chose; validated against the printer's capabilities.
 - **Job** — `ID`, printer snapshot (ID, name, model, simulated), document metadata, options, status, provider job ID, failure reason, history of status transitions.
 
-An unfinished job needs its printer: while there is one, the server answers `409 active_jobs_exist` to a new queue for its printer, to deleting the printer and to a new print server address. The name can always change. Creating a job checks the printer again in the same transaction that saves the job, so a printer changed during the upload gives `422` with `printerId`/`unavailable` instead of a job without a destination. Deleting a printer keeps its finished jobs, which carry their own copy of the printer.
+An unfinished job needs its printer: while there is one, the server answers `409 active_jobs_exist` to a new queue for its printer, to deleting the printer and to a new print server address. The name can always change. Creating a job checks the printer again in the same transaction that saves the job, so a printer changed during the upload gives `422` with `printerId`/`unavailable` instead of a job without a destination. Deleting a printer keeps its finished jobs, which carry their own copy of the printer. That copy has no photo: a job shows the current photo of its printer, or the icon when the printer is gone.
 
 ## Job lifecycle
 
@@ -142,6 +145,9 @@ Implemented in `apps/api/internal/printer/options.go`: copies, color mode, paper
 | GET | `/api/v1/printers/{id}` | One printer — **Implemented** |
 | PUT | `/api/v1/printers/{id}` | Replaces `{name, queueName}` → `200`, `409 queue_already_linked` or `409 active_jobs_exist` — **Implemented** |
 | DELETE | `/api/v1/printers/{id}` | → `204`, or `409 active_jobs_exist` — **Implemented** |
+| GET | `/api/v1/printers/{id}/photo` | The image, or `404 photo_not_found`. The browser asks again before each use (`ETag`), so it does not open after signing out — **Implemented** |
+| PUT | `/api/v1/printers/{id}/photo` | Multipart: `file` → `{photoVersion}`, or `413 file_too_large` — **Implemented** |
+| DELETE | `/api/v1/printers/{id}/photo` | → `204`, also when there is none — **Implemented** |
 | GET | `/api/v1/print-server` | `{url, simulated}`; `url` is `""` until it is set — **Implemented** |
 | PUT | `/api/v1/print-server` | JSON `{url}` → saves it without contacting it, or `409 active_jobs_exist` — **Implemented** |
 | POST | `/api/v1/print-server/test` | JSON `{url}` → `{reachable, simulated, queues}` without saving anything — **Implemented** |
@@ -168,13 +174,14 @@ Every `/api/v1` route except login and setup requires a session (`401 unauthenti
 { "error": { "code": "printer_not_found", "message": "printer not found" } }
 ```
 
-Validation errors (`422`) also list every invalid field with a stable reason, e.g. `file`/`not_pdf`, `printerId`/`unavailable`, `colorMode`/`unsupported`:
+Validation errors (`422`) also list every invalid field with a stable reason, e.g. `file`/`not_pdf`, `file`/`unsupported_image`, `printerId`/`unavailable`, `colorMode`/`unsupported`:
 
 ```json
 { "error": { "code": "validation_failed", "message": "the request has invalid fields",
   "fields": [{ "field": "colorMode", "reason": "unsupported" }] } }
 ```
 
+- Printers, also inside a job, carry `photoVersion`; it is `""` when there is no photo.
 - Times are RFC 3339 in UTC.
 - Uploaded documents are stored as `PRINTHUB_DATA_DIR/documents/<job id>.pdf` (mode `0600`), never under the client's filename; see [streams-and-uploads.md](learning/go/streams-and-uploads.md).
 
@@ -188,6 +195,7 @@ Example printer:
   "model": "Simulated (mirrors the real M1132)",
   "status": "online",
   "simulated": true,
+  "photoVersion": "2026-12-29T03:00:00.123456789Z",
   "capabilities": {
     "colorModes": ["monochrome"],
     "paperSizes": ["A4", "Letter"],
