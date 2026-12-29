@@ -32,4 +32,7 @@ var (
 	ErrQueueNotFound = errors.New("printing: queue not found")
 	// ErrPrinterUnavailable means the destination cannot accept jobs now.
 	ErrPrinterUnavailable = errors.New("printing: printer unavailable")
+	// ErrSubmitTimeout means the print server stopped answering during a
+	// submission. It may have the document, so the job may still print.
+	ErrSubmitTimeout = errors.New("printing: submission timed out")
 )

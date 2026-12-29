@@ -24,8 +24,16 @@ import (
 	"github.com/RaulAquino207/printhub/apps/api/internal/printing"
 )
 
-// requestTimeout bounds every IPP call except document upload.
+// requestTimeout bounds every IPP call except Submit.
 const requestTimeout = 10 * time.Second
+
+// A big document takes minutes on a slow network, so Submit ends when nothing
+// moves for submitIdle instead of after a short total time. submitMax ends the
+// ones that move but never finish.
+const (
+	submitIdle = 30 * time.Second
+	submitMax  = 5 * time.Minute
+)
 
 // Provider talks to CUPS servers. Each call gets the server's address, e.g.
 // "http://print-bridge:631": the one PrintHub uses can change at any time.
@@ -261,9 +269,35 @@ var paperSizeFromMedia = func() map[string]printer.PaperSize {
 	return m
 }()
 
+// progressReader calls progress every time it reads something.
+type progressReader struct {
+	io.Reader
+	progress func()
+}
+
+func (r progressReader) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	if n > 0 {
+		r.progress()
+	}
+	return n, err
+}
+
 // Submit sends the document to the queue with Print-Job and returns the CUPS
-// job ID. The document is streamed after the IPP message, never buffered.
+// job ID. The document is streamed after the IPP message, never buffered. It
+// returns printing.ErrSubmitTimeout when the server stops taking the document
+// or does not answer after it.
 func (p *Provider) Submit(ctx context.Context, to printer.Destination, doc io.Reader, opts printer.Options) (string, error) {
+	ctx, cancelMax := context.WithTimeoutCause(ctx, submitMax, printing.ErrSubmitTimeout)
+	defer cancelMax()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	idle := time.AfterFunc(submitIdle, func() { cancel(printing.ErrSubmitTimeout) })
+	defer idle.Stop()
+	// The transport may read the document a last time after Submit returned.
+	// That restarts the timer, which then cancels a context nobody uses.
+	doc = progressReader{doc, func() { idle.Reset(submitIdle) }}
+
 	req := p.newRequest(goipp.OpPrintJob)
 	req.Operation.Add(goipp.MakeAttr("printer-uri", goipp.TagURI, goipp.String(ippURI(to.Server, queuePath(to.Queue)))))
 	req.Operation.Add(goipp.MakeAttr("requesting-user-name", goipp.TagName, goipp.String(p.user)))
@@ -277,6 +311,8 @@ func (p *Provider) Submit(ctx context.Context, to printer.Destination, doc io.Re
 	switch {
 	case hasStatus(err, goipp.StatusErrorNotAcceptingJobs), hasStatus(err, goipp.StatusErrorNotFound):
 		return "", printing.ErrPrinterUnavailable
+	case err != nil && errors.Is(context.Cause(ctx), printing.ErrSubmitTimeout):
+		return "", printing.ErrSubmitTimeout
 	case err != nil:
 		return "", err
 	}

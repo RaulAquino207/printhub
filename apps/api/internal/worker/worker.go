@@ -52,10 +52,14 @@ const (
 	ReasonPrinterUnavailable = "printer_unavailable" // cannot take jobs or no longer registered
 	ReasonDocumentMissing    = "document_missing"    // the uploaded file is gone
 	ReasonSubmitFailed       = "submit_failed"       // the provider refused the job
+	ReasonSubmitTimeout      = "submit_timeout"      // the provider stopped answering; it may still print
 	ReasonInterrupted        = "interrupted"         // PrintHub stopped while submitting
 	ReasonProviderLostJob    = "provider_lost_job"   // the provider no longer knows the job
 	ReasonPrinterError       = "printer_error"       // the provider reported a failure
 )
+
+// saveTimeout bounds the save that still happens after a shutdown request.
+const saveTimeout = 2 * time.Second
 
 // Config holds the worker's dependencies and settings.
 type Config struct {
@@ -77,7 +81,8 @@ type Worker struct {
 	cfg  Config
 	wake chan struct{}
 	// mu serializes changes to jobs between the worker's goroutine and
-	// Cancel, which runs in HTTP handlers.
+	// Cancel, which runs in HTTP handlers. It is never held while the provider
+	// is called, because a print server may take long to answer.
 	mu sync.Mutex
 }
 
@@ -133,27 +138,17 @@ func (w *Worker) pass(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		w.advance(ctx, j.ID)
+		w.advance(ctx, j)
 	}
 }
 
-func (w *Worker) advance(ctx context.Context, id job.ID) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	// Reload under the lock: the job may have been cancelled meanwhile.
-	j, err := w.cfg.Store.GetJob(ctx, id)
-	if err != nil {
-		w.cfg.Logger.Error("load job", "job_id", id, "error", err)
-		return
-	}
-
+func (w *Worker) advance(ctx context.Context, j *job.Job) {
 	switch j.Status {
 	case job.StatusQueued:
-		w.submit(ctx, j)
+		w.submit(ctx, j.ID)
 	case job.StatusProcessing:
-		// Submission happens entirely under the lock, so a job seen in
-		// processing here was left by a run that stopped mid-submission. The
+		// submit always moves the job out of processing before the next step,
+		// so this one was left by a run that stopped mid-submission. The
 		// provider may or may not have received it; failing is safer than
 		// risking a duplicate print.
 		w.fail(ctx, j, ReasonInterrupted)
@@ -162,18 +157,34 @@ func (w *Worker) advance(ctx context.Context, id job.ID) {
 	}
 }
 
-func (w *Worker) submit(ctx context.Context, j *job.Job) {
-	// Record processing before talking to the provider, so a crash during
-	// submission is detectable on the next start.
-	if err := j.StartProcessing(w.cfg.Now()); err != nil {
-		w.cfg.Logger.Error("start processing", "job_id", j.ID, "error", err)
-		return
+// startProcessing records that a queued job is about to be sent, so a crash
+// during the submission is detectable on the next start. From here until the
+// job leaves processing, only the worker's goroutine changes it.
+func (w *Worker) startProcessing(ctx context.Context, id job.ID) (*job.Job, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	j, err := w.cfg.Store.GetJob(ctx, id)
+	if err != nil {
+		w.cfg.Logger.Error("load job", "job_id", id, "error", err)
+		return nil, false
 	}
-	if !w.save(ctx, j) {
+	if err := j.StartProcessing(w.cfg.Now()); err != nil {
+		return nil, false // cancelled since the pass started
+	}
+	return j, w.save(ctx, j)
+}
+
+func (w *Worker) submit(ctx context.Context, id job.ID) {
+	j, ok := w.startProcessing(ctx, id)
+	if !ok {
 		return
 	}
 
 	p, err := w.cfg.Printers.Get(ctx, j.Printer.ID)
+	if ctx.Err() != nil {
+		return // shutting down: see below
+	}
 	if err != nil || p.Status != printer.StatusOnline {
 		w.fail(ctx, j, ReasonPrinterUnavailable)
 		return
@@ -189,18 +200,28 @@ func (w *Worker) submit(ctx context.Context, j *job.Job) {
 
 	providerJobID, err := w.cfg.Provider.Submit(ctx, p.Destination, doc, j.Options)
 	switch {
+	case err == nil:
+		w.recordSubmitted(ctx, j, providerJobID)
 	case ctx.Err() != nil:
 		// Shutting down: leave the job in processing; the next start fails it
 		// as interrupted.
-		return
 	case errors.Is(err, printing.ErrPrinterUnavailable):
 		w.fail(ctx, j, ReasonPrinterUnavailable)
-		return
-	case err != nil:
+	case errors.Is(err, printing.ErrSubmitTimeout):
+		w.cfg.Logger.Warn("submit job", "job_id", j.ID, "error", err)
+		w.fail(ctx, j, ReasonSubmitTimeout)
+	default:
 		w.cfg.Logger.Error("submit job", "job_id", j.ID, "error", err)
 		w.fail(ctx, j, ReasonSubmitFailed)
-		return
 	}
+}
+
+// recordSubmitted saves the ID that the provider gave to the job. It does so
+// even while shutting down: without the ID, the job would be reported as
+// interrupted while it prints.
+func (w *Worker) recordSubmitted(ctx context.Context, j *job.Job, providerJobID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer cancel()
 
 	if err := j.MarkSubmitted(providerJobID, w.cfg.Now()); err != nil {
 		w.cfg.Logger.Error("mark submitted", "job_id", j.ID, "error", err)
@@ -218,16 +239,34 @@ func (w *Worker) poll(ctx context.Context, j *job.Job) {
 		return
 	}
 	st, err := w.cfg.Provider.JobStatus(ctx, server, j.ProviderJobID)
-	if errors.Is(err, printing.ErrUnknownJob) {
-		w.fail(ctx, j, ReasonProviderLostJob)
-		return
-	}
-	if err != nil {
+	lost := errors.Is(err, printing.ErrUnknownJob)
+	if err != nil && !lost {
 		// Possibly transient (provider unreachable): try again next pass.
 		w.cfg.Logger.Warn("job status", "job_id", j.ID, "error", err)
 		return
 	}
 
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	// Reload under the lock: the job may have been cancelled while the provider
+	// answered.
+	id := j.ID
+	if j, err = w.cfg.Store.GetJob(ctx, id); err != nil {
+		w.cfg.Logger.Error("load job", "job_id", id, "error", err)
+		return
+	}
+	switch {
+	case j.Status.Terminal():
+	case lost:
+		w.fail(ctx, j, ReasonProviderLostJob)
+	default:
+		w.record(ctx, j, st)
+	}
+}
+
+// record saves what the provider reported about a submitted job.
+func (w *Worker) record(ctx context.Context, j *job.Job, st printing.JobStatus) {
 	now := w.cfg.Now()
 	switch st.State {
 	case printing.JobPending:
@@ -258,35 +297,68 @@ func (w *Worker) poll(ctx context.Context, j *job.Job) {
 var ErrNotCancellable = fmt.Errorf("%w: job cannot be cancelled", job.ErrInvalidTransition)
 
 // Cancel cancels a job at the provider (if it was submitted) and in PrintHub.
+// It never waits for a job that is being sent.
 func (w *Worker) Cancel(ctx context.Context, id job.ID) (*job.Job, error) {
+	j, server, err := w.startCancel(ctx, id)
+	if err != nil || j.Status == job.StatusCancelled {
+		return j, err
+	}
+
+	err = w.cfg.Provider.Cancel(ctx, server, j.ProviderJobID)
+	switch {
+	case errors.Is(err, printing.ErrJobFinished):
+		// Too late: the next pass records how it ended.
+		return nil, ErrNotCancellable
+	case err != nil && !errors.Is(err, printing.ErrUnknownJob):
+		return nil, fmt.Errorf("cancel at provider: %w", err)
+	}
+	return w.finishCancel(ctx, id)
+}
+
+// startCancel cancels a job that is still in the queue. It returns a job that
+// the provider already has unchanged, with the server to cancel it at.
+func (w *Worker) startCancel(ctx context.Context, id job.ID) (*job.Job, string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	j, err := w.cfg.Store.GetJob(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if !job.CanTransition(j.Status, job.StatusCancelled) {
+		return nil, "", ErrNotCancellable
+	}
+	if j.Status == job.StatusQueued {
+		j, err = w.saveCancelled(ctx, j)
+		return j, "", err
+	}
+	// It is still the server that got the job: the address cannot change while
+	// a job is unfinished, and under the lock this one cannot finish.
+	server, err := w.cfg.Store.PrintServerURL(ctx)
+	return j, server, err
+}
+
+// finishCancel records the cancellation that the provider accepted.
+func (w *Worker) finishCancel(ctx context.Context, id job.ID) (*job.Job, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	// Reload under the lock: the worker may have changed the job while the
+	// provider answered.
+	j, err := w.cfg.Store.GetJob(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case j.Status == job.StatusCancelled:
+		return j, nil // the worker already saw the cancellation at the provider
+	case j.Status.Terminal():
 		return nil, ErrNotCancellable
 	}
+	return w.saveCancelled(ctx, j)
+}
 
-	if j.Status == job.StatusSubmitted || j.Status == job.StatusPrinting {
-		// It is still the server that got the job: the address cannot change
-		// while a job is unfinished.
-		server, err := w.cfg.Store.PrintServerURL(ctx)
-		if err != nil {
-			return nil, err
-		}
-		err = w.cfg.Provider.Cancel(ctx, server, j.ProviderJobID)
-		switch {
-		case errors.Is(err, printing.ErrJobFinished):
-			// Too late: the next pass records how it ended.
-			return nil, ErrNotCancellable
-		case err != nil && !errors.Is(err, printing.ErrUnknownJob):
-			return nil, fmt.Errorf("cancel at provider: %w", err)
-		}
-	}
-
+func (w *Worker) saveCancelled(ctx context.Context, j *job.Job) (*job.Job, error) {
 	if err := j.Cancel(w.cfg.Now()); err != nil {
 		return nil, err
 	}
