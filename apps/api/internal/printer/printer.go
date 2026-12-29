@@ -76,6 +76,8 @@ type Config struct {
 	ID          ID
 	Name        string
 	Destination Destination
+	// PhotoVersion identifies the current photo; "" means there is none.
+	PhotoVersion string
 }
 
 // Printer is a registered printer together with its current state.

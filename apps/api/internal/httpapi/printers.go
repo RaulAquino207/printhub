@@ -12,12 +12,14 @@ import (
 // printerResponse is the API contract for a printer. It is separate from
 // printer.Printer so the domain can change without silently changing the JSON.
 type printerResponse struct {
-	ID           string               `json:"id"`
-	Name         string               `json:"name"`
-	Model        string               `json:"model"`
-	QueueName    *string              `json:"queueName"`
-	Status       string               `json:"status"`
-	Simulated    bool                 `json:"simulated"`
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Model     string  `json:"model"`
+	QueueName *string `json:"queueName"`
+	Status    string  `json:"status"`
+	Simulated bool    `json:"simulated"`
+	// PhotoVersion is "" when there is no photo.
+	PhotoVersion string               `json:"photoVersion"`
 	Capabilities capabilitiesResponse `json:"capabilities"`
 }
 
@@ -37,12 +39,13 @@ type printerListResponse struct {
 func toPrinterResponse(p printer.Printer) printerResponse {
 	c := p.Capabilities
 	return printerResponse{
-		ID:        string(p.ID),
-		Name:      p.Name,
-		Model:     p.Model,
-		QueueName: nullable(p.Destination.Queue),
-		Status:    string(p.Status),
-		Simulated: p.Simulated,
+		ID:           string(p.ID),
+		Name:         p.Name,
+		Model:        p.Model,
+		QueueName:    nullable(p.Destination.Queue),
+		Status:       string(p.Status),
+		Simulated:    p.Simulated,
+		PhotoVersion: p.PhotoVersion,
 		Capabilities: capabilitiesResponse{
 			ColorModes:   nonNil(c.ColorModes),
 			PaperSizes:   nonNil(c.PaperSizes),
@@ -98,6 +101,8 @@ func (s *server) writePrinterError(w http.ResponseWriter, action string, err err
 		writeValidationError(w, toFieldErrors(invalid.Fields))
 	case errors.Is(err, printer.ErrNotFound):
 		writeError(w, http.StatusNotFound, "printer_not_found", "printer not found")
+	case errors.Is(err, printer.ErrPhotoNotFound):
+		writeError(w, http.StatusNotFound, "photo_not_found", "the printer has no photo")
 	case errors.Is(err, printer.ErrQueueTaken):
 		writeError(w, http.StatusConflict, "queue_already_linked", "another printer is linked to this queue")
 	case errors.Is(err, printer.ErrActiveJobs):

@@ -35,6 +35,10 @@ type Store interface {
 	CreatePrinter(ctx context.Context, id ID, name, queue string, now time.Time) error
 	UpdatePrinter(ctx context.Context, id ID, name, queue string, now time.Time) error
 	DeletePrinter(ctx context.Context, id ID) error
+
+	SetPrinterPhoto(ctx context.Context, id ID, contentType string, data []byte, now time.Time) (version string, err error)
+	PrinterPhoto(ctx context.Context, id ID) (Photo, error)
+	DeletePrinterPhoto(ctx context.Context, id ID) error
 }
 
 // Queue is a queue found on a print server.
@@ -127,8 +131,8 @@ func (r *Registry) Update(ctx context.Context, id ID, name, queue string) (Print
 	return r.saved(ctx, id)
 }
 
-// Delete removes a printer, or returns ErrNotFound or ErrActiveJobs. Its
-// finished jobs stay.
+// Delete removes a printer and its photo, or returns ErrNotFound or
+// ErrActiveJobs. Its finished jobs stay.
 func (r *Registry) Delete(ctx context.Context, id ID) error {
 	return r.store.DeletePrinter(ctx, id)
 }

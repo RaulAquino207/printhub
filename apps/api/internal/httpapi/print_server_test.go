@@ -155,6 +155,7 @@ func TestPrinterRoutesNeedASessionAndCSRF(t *testing.T) {
 	for _, route := range []string{
 		"GET /print-server", "PUT /print-server", "POST /print-server/test", "GET /print-server/queues",
 		"GET /printers", "POST /printers", "GET /printers/mono", "PUT /printers/mono", "DELETE /printers/mono",
+		"GET /printers/mono/photo", "PUT /printers/mono/photo", "DELETE /printers/mono/photo",
 	} {
 		method, path, _ := strings.Cut(route, " ")
 		request := func(opts ...reqOpt) int {

@@ -80,7 +80,8 @@ const jobColumns = `
 	id, printer_id, printer_name, printer_model, printer_simulated,
 	document_name, document_size_bytes,
 	copies, color_mode, paper_size, orientation, duplex, page_ranges,
-	status, provider_job_id, failure_reason, created_by`
+	status, provider_job_id, failure_reason, created_by,
+	COALESCE((SELECT updated_at FROM printer_photos WHERE printer_id = jobs.printer_id), '')`
 
 // scanner is satisfied by both *sql.Row and *sql.Rows.
 type scanner interface {
@@ -94,6 +95,7 @@ func scanJob(row scanner) (*job.Job, error) {
 		&j.Document.Name, &j.Document.SizeBytes,
 		&j.Options.Copies, &j.Options.ColorMode, &j.Options.PaperSize, &j.Options.Orientation, &j.Options.Duplex, &j.Options.PageRanges,
 		&j.Status, &j.ProviderJobID, &j.FailureReason, &j.CreatedBy,
+		&j.PhotoVersion,
 	)
 	if err != nil {
 		return nil, err

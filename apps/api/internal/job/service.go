@@ -114,6 +114,7 @@ func (s *Service) Create(ctx context.Context, req Request) (*Job, error) {
 
 	j := New(req.ID, SnapshotOf(p), req.Document, req.Options, time.Now())
 	j.CreatedBy = req.CreatedBy
+	j.PhotoVersion = p.PhotoVersion
 	err = s.store.CreateJob(ctx, j, p.Destination)
 	if errors.Is(err, ErrPrinterChanged) {
 		return nil, &RequestError{Fields: []printer.FieldError{{Field: "printerId", Reason: ReasonUnavailable}}}

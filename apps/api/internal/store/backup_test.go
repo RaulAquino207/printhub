@@ -202,7 +202,7 @@ func TestRestoreRefusesBadBackups(t *testing.T) {
 		"newer version": writeFile(t, good),
 	}
 	for _, statement := range []string{
-		"DROP TABLE sessions", "DROP TABLE users", "DROP TABLE job_transitions",
+		"DROP TABLE sessions", "DROP TABLE users", "DROP TABLE job_transitions", "DROP TABLE printer_photos",
 		"DROP INDEX jobs_status", "ALTER TABLE users DROP COLUMN password_hash",
 	} {
 		files[statement] = writeFile(t, good)
