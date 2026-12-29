@@ -32,12 +32,17 @@ import {
 import {
   explainFailure,
   NO_FAILURE,
+  photoProblem,
   queuesNotice,
   QUEUE_TAKEN,
+  type Operation,
 } from "@/features/printers/messages"
+import { PhotoField, type PhotoChange } from "@/features/printers/photo-field"
 import { fetchQueues, type Queue } from "@/features/printers/print-server"
 import {
+  changePhoto,
   createPrinter,
+  photoUrl,
   updatePrinter,
   type Printer,
 } from "@/features/printers/printers"
@@ -60,7 +65,7 @@ type FormProps = {
   onUncertain: () => void
 }
 
-/** Registers a printer, or changes its name and its queue. */
+/** Registers a printer, or changes its name, its queue and its photo. */
 export function PrinterEditor({
   open,
   opening,
@@ -102,7 +107,7 @@ export function PrinterEditor({
 }
 
 function PrinterForm({
-  printer,
+  printer: initial,
   serverUrl,
   onSaved,
   onUncertain,
@@ -121,6 +126,9 @@ function PrinterForm({
     return lastList.current
   }, [])
   const queues = useLoad(loadQueues)
+  // Also set when a new printer was saved but its photo was not: trying again
+  // must not register it twice.
+  const [printer, setPrinter] = useState(initial)
   const [name, setName] = useState(printer?.name ?? "")
   const [nameEdited, setNameEdited] = useState(printer !== undefined)
   // null after the API refused the choice: another one is needed.
@@ -128,9 +136,11 @@ function PrinterForm({
     printer?.queueName ?? NO_QUEUE
   )
   const [refused, setRefused] = useState<RefusedQueue[]>([])
+  const [photo, setPhoto] = useState<PhotoChange>()
   const [failure, setFailure] = useState(NO_FAILURE)
   const nameRef = useRef<HTMLInputElement>(null)
   const queueRef = useRef<HTMLButtonElement>(null)
+  const photoRef = useRef<HTMLButtonElement>(null)
   const noticeRef = useRef<HTMLParagraphElement>(null)
   const alertRef = useRef<HTMLDivElement>(null)
   const notice = queuesNotice(queues, serverUrl)
@@ -156,6 +166,7 @@ function PrinterForm({
   useEffect(() => {
     if (failure.fields.name) nameRef.current?.focus()
     else if (failure.fields.queueName) queueRef.current?.focus()
+    else if (failure.fields.file) photoRef.current?.focus()
     else if (failure.alert) alertRef.current?.focus()
   }, [failure])
 
@@ -164,6 +175,12 @@ function PrinterForm({
     setSelected(value)
     setFailure(NO_FAILURE)
     if (!nameEdited) setName(value)
+  }
+
+  function choosePhoto(change: PhotoChange) {
+    const problem = change && photoProblem(change)
+    setFailure(problem ? { fields: { file: problem } } : NO_FAILURE)
+    if (!problem) setPhoto(change)
   }
 
   async function submit(e: React.FormEvent) {
@@ -176,17 +193,21 @@ function PrinterForm({
     setFailure(NO_FAILURE)
     onSavingChange(true)
     const input = { name, queueName: value || null }
+    let step: Operation = printer ? "updatePrinter" : "createPrinter"
     try {
-      onSaved(
-        await (printer
-          ? updatePrinter(printer.id, input)
-          : createPrinter(input))
-      )
+      const saved = await (printer
+        ? updatePrinter(printer.id, input)
+        : createPrinter(input))
+      if (photo === undefined) {
+        onSaved(saved)
+      } else {
+        step = "savePhoto"
+        setPrinter(saved)
+        const photoVersion = await changePhoto(saved.id, photo)
+        onSaved({ ...saved, photoVersion })
+      }
     } catch (err) {
-      const failure = explainFailure(
-        err,
-        printer ? "updatePrinter" : "createPrinter"
-      )
+      const failure = explainFailure(err, step)
       setFailure(failure)
       if (failure.fields.queueName === QUEUE_TAKEN) {
         setSelected(null)
@@ -298,6 +319,15 @@ function PrinterForm({
             </FieldDescription>
             <FieldError id="printer-queue-error">{queueError}</FieldError>
           </Field>
+
+          <PhotoField
+            savedUrl={printer && photoUrl(printer)}
+            change={photo}
+            onChange={choosePhoto}
+            error={errors.file}
+            readOnly={saving}
+            buttonRef={photoRef}
+          />
         </FieldGroup>
 
         {taken.length > 0 && <TakenQueues queues={taken} />}

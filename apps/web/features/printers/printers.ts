@@ -1,4 +1,4 @@
-import { requestJson } from "@/lib/api"
+import { API_URL, requestJson } from "@/lib/api"
 import {
   arrayOf,
   isBoolean,
@@ -35,6 +35,8 @@ export type Printer = {
   queueName: string | null
   status: PrinterStatus
   simulated: boolean
+  /** Changes with every new photo; empty when there is none. */
+  photoVersion: string
   capabilities: PrinterCapabilities
 }
 
@@ -51,6 +53,7 @@ const isPrinter = shape<Printer>({
     "server_unreachable"
   ),
   simulated: isBoolean,
+  photoVersion: isString,
   capabilities: shape<PrinterCapabilities>({
     colorModes: arrayOf(oneOf<ColorMode>("monochrome", "color")),
     paperSizes: arrayOf(isString),
@@ -88,6 +91,41 @@ export function updatePrinter(
 
 export function deletePrinter(id: string): Promise<void> {
   return requestJson(`${PATH}/${id}`, isUndefined, { method: "DELETE" })
+}
+
+/** The types the API accepts. */
+export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"]
+/** Mirrors MaxPhotoBytes in the API. */
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024
+
+const photoPath = (id: string) => `${PATH}/${id}/photo`
+
+/**
+ * Where the photo of a printer is, if it has one. A new photo has a new
+ * address, so the browser never shows the old one.
+ */
+export function photoUrl({
+  id,
+  photoVersion,
+}: Pick<Printer, "id" | "photoVersion">): string | undefined {
+  if (!photoVersion) return undefined
+  return `${API_URL}${photoPath(id)}?v=${encodeURIComponent(photoVersion)}`
+}
+
+/** Replaces the photo, or removes it with null. Returns the new version. */
+export async function changePhoto(
+  id: string,
+  photo: File | null
+): Promise<string> {
+  if (photo === null) {
+    await requestJson(photoPath(id), isUndefined, { method: "DELETE" })
+    return ""
+  }
+  const body = new FormData()
+  body.append("file", photo)
+  const isSaved = shape({ photoVersion: isString })
+  return (await requestJson(photoPath(id), isSaved, { method: "PUT", body }))
+    .photoVersion
 }
 
 const paperSizeLabels: Record<string, string> = {

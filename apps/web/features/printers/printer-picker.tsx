@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { PrinterStatusLabel } from "@/features/printers/printer-status"
 import {
   describeCapabilities,
+  photoUrl,
   type Printer as PrinterData,
 } from "@/features/printers/printers"
 import { hasFailed, useRetryWithFocus, type Load } from "@/hooks/use-load"
@@ -164,7 +165,7 @@ function PrinterList({
               disabled={unavailable}
               className="mt-0.5 border-muted-foreground data-disabled:opacity-50"
             />
-            <PrinterImage />
+            <PrinterImage src={photoUrl(printer)} />
             <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-medium text-foreground">

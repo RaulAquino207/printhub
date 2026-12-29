@@ -1,12 +1,16 @@
 import type { ServerAnswer } from "@/features/printers/print-server"
-import type { Printer } from "@/features/printers/printers"
+import {
+  MAX_PHOTO_BYTES,
+  PHOTO_TYPES,
+  type Printer,
+} from "@/features/printers/printers"
 import type { Loaded } from "@/hooks/use-load"
 import { ApiError } from "@/lib/api"
 
 // pt-BR text for the stable codes the API returns. The API is the only place
 // that knows which addresses and names are valid.
 
-export type Field = "url" | "name" | "queueName"
+export type Field = "url" | "name" | "queueName" | "file"
 
 const fieldMessages: Record<Field, Record<string, string>> = {
   url: {
@@ -23,10 +27,24 @@ const fieldMessages: Record<Field, Record<string, string>> = {
     invalid_format:
       "O PrintHub não aceita o nome desta fila. Selecione outra fila ou escolha Sem vínculo.",
   },
+  file: {
+    required: "Escolha a foto de novo.",
+    unsupported_image:
+      "Este arquivo não é uma foto JPG, PNG ou WebP. Escolha outro.",
+  },
 }
+
+const PHOTO_TOO_LARGE = "A foto passa de 5 MB. Escolha uma menor."
 
 export const QUEUE_TAKEN =
   "Esta fila já está vinculada a outra impressora. Selecione outra fila ou escolha Sem vínculo."
+
+type Messages = {
+  failed: string
+  /** Next to the messages of the fields. */
+  refused?: string
+  [code: string]: string | undefined
+}
 
 const operations = {
   testServer: {
@@ -48,12 +66,20 @@ const operations = {
       "Aguarde os trabalhos em andamento terminarem para trocar ou remover o vínculo. Para salvar só o nome, mantenha a fila atual.",
     printer_not_found: "Esta impressora não está mais cadastrada.",
   },
+  savePhoto: {
+    refused: "A impressora foi salva, mas a foto não.",
+    failed:
+      "A impressora foi salva, mas não foi possível confirmar a foto. Tente salvar de novo.",
+    printer_not_found: "Esta impressora não está mais cadastrada.",
+  },
   deletePrinter: {
     failed: "Não foi possível confirmar se a impressora foi apagada.",
     active_jobs_exist:
       "Aguarde os trabalhos em andamento terminarem para apagar esta impressora.",
   },
-} satisfies Record<string, { failed: string; [code: string]: string }>
+} satisfies Record<string, Messages>
+
+export type Operation = keyof typeof operations
 
 /** What to show for a refused or failed request. */
 export type Failure = {
@@ -64,25 +90,31 @@ export type Failure = {
 
 export const NO_FAILURE: Failure = { fields: {} }
 
-export function explainFailure(
-  err: unknown,
-  operation: keyof typeof operations
-): Failure {
-  const messages: { failed: string; [code: string]: string } =
-    operations[operation]
+export function explainFailure(err: unknown, operation: Operation): Failure {
+  const messages: Messages = operations[operation]
   if (!(err instanceof ApiError)) return { fields: {}, alert: messages.failed }
 
   if (err.code === "queue_already_linked")
     return { fields: { queueName: QUEUE_TAKEN } }
 
   const fields: Failure["fields"] = {}
+  if (err.code === "file_too_large") fields.file = PHOTO_TOO_LARGE
   for (const { field, reason } of err.fields) {
     const message = fieldMessages[field as Field]?.[reason]
     if (message) fields[field as Field] = message
   }
-  if (Object.keys(fields).length > 0) return { fields }
+  if (Object.keys(fields).length > 0) return { fields, alert: messages.refused }
 
   return { fields, alert: messages[err.code] ?? messages.failed }
+}
+
+/** Why a file cannot be the photo, if the browser can already tell. */
+export function photoProblem({
+  type,
+  size,
+}: Pick<File, "type" | "size">): string | undefined {
+  if (!PHOTO_TYPES.includes(type)) return fieldMessages.file.unsupported_image
+  if (size > MAX_PHOTO_BYTES) return PHOTO_TOO_LARGE
 }
 
 /** The result of a connection test, in one sentence. */
