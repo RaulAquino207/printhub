@@ -56,7 +56,8 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | The text of the printers screen and its errors | `features/printers/messages.ts` |
 | The text or icon of a printer status | `features/printers/printer-status.tsx` |
 | The text or icon of a job status, or an error message | `features/jobs/messages.ts`, `features/jobs/job-status-label.tsx` |
-| Colors, spacing and fonts | `app/globals.css` |
+| Colors, spacing and fonts | `app/globals.css`, including the scoped `.auth-relevo` tokens |
+| Sign-in and first-access layout | `app/(auth)/layout.tsx`. `app/(app)/layout.tsx` owns the app header. Both use the session from `app/layout.tsx`. |
 
 ## Components
 

@@ -147,9 +147,10 @@ export function FirstAccessForm() {
         onSubmit={submit}
         noValidate
         aria-busy={submitting}
-        className="flex flex-col gap-6 rounded-xl border bg-card p-6"
+        data-auth-view="first-access"
+        className="flex flex-col gap-5"
       >
-        <FieldGroup className="gap-5">
+        <FieldGroup className="gap-3.5">
           {fields.map(({ name, label, help, type, autoComplete }) => {
             const error = errors[name]
             const input = {
@@ -163,7 +164,8 @@ export function FirstAccessForm() {
                 ? `${name}-help ${name}-error`
                 : `${name}-help`,
               readOnly: submitting,
-              className: "h-11 read-only:bg-muted md:h-9",
+              className:
+                "h-12 bg-card read-only:bg-muted dark:bg-card dark:read-only:bg-muted",
               value: values[name],
               onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
                 change(name, e.target.value),
@@ -220,7 +222,7 @@ export function FirstAccessForm() {
           type="submit"
           size="lg"
           variant={submitting ? "outline" : "default"}
-          className="h-11 w-full aria-disabled:cursor-wait"
+          className="h-12 w-full aria-disabled:cursor-wait"
           aria-disabled={submitting}
         >
           {submitting ? "Criando conta…" : "Criar conta"}
@@ -253,7 +255,7 @@ function FirstAccessClosed() {
         />
       </div>
       {/* Checking the session again leads to the sign-in page. */}
-      <Button size="lg" className="h-11 w-full" onClick={session.retry}>
+      <Button size="lg" className="h-12 w-full" onClick={session.retry}>
         Ir para o login
       </Button>
     </>

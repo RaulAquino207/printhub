@@ -8,7 +8,7 @@ The web needs shared chrome (header, navigation) around several pages, a way to 
 
 ## 2. The theory
 
-- **File-system routing**: folders inside `app/` are URL segments; a `page.tsx` makes a segment reachable. `app/page.tsx` is `/`, `app/fila/page.tsx` is `/fila`.
+- **File-system routing**: folders inside `app/` are URL segments; a `page.tsx` makes a segment reachable. `app/(app)/page.tsx` is `/` and `app/(app)/fila/page.tsx` is `/fila`. Route groups in parentheses organize files and share layouts without adding URL segments.
 - **Layouts**: `layout.tsx` wraps every page below it and is preserved across navigations (it does not re-render or lose state). The root layout must render `<html>` and `<body>`.
 - **Server Components (default)**: components render on the server; their code is not sent to the browser. They can be `async` and read server-only data, but cannot use state, effects or browser APIs.
 - **Client Components (`"use client"`)**: the directive marks a boundary; that module and everything it imports also ship to the browser and hydrate there, so they can use `useState`, `useEffect`, event handlers and browser APIs. Keep the boundary as low in the tree as possible.
@@ -20,18 +20,25 @@ The web needs shared chrome (header, navigation) around several pages, a way to 
 
 ```text
 apps/web/app/
-├── layout.tsx        Server — html/body, fonts, theme, SiteHeader, <main>
-├── page.tsx          Server — "Nova impressão"  (/)
-├── fila/page.tsx     Server — "Fila de impressão" (/fila)
-├── site-header.tsx   Server — brand + nav + API status, responsive layout
-└── main-nav.tsx      Client — needs usePathname() for the active link
+├── layout.tsx                  Root — html/body, fonts, theme, session
+├── (app)/
+│   ├── layout.tsx              Server — SiteHeader and SessionGate
+│   ├── page.tsx                Server — "Nova impressão" (/)
+│   ├── fila/page.tsx           Server — "Fila de impressão" (/fila)
+│   └── impressoras/page.tsx    Server — "Impressoras" (/impressoras)
+├── (auth)/
+│   ├── layout.tsx              Server — Relevo frame and SessionGate
+│   ├── entrar/page.tsx         Server — "Entrar" (/entrar)
+│   └── primeiro-acesso/page.tsx Server — "Criar a primeira conta" (/primeiro-acesso)
+├── site-header.tsx              Server — brand, nav and API status
+└── main-nav.tsx                 Client — reads the active path
 apps/web/components/
 ├── api-status.tsx    Client — polls the API with useEffect
 ├── page-header.tsx   Server — title + description
 └── empty-state.tsx   Server — icon + message
 ```
 
-Only the two components that need browser features are Client Components; everything else renders on the server and ships no JavaScript.
+The root layout keeps the theme and session providers mounted when navigation switches groups. Each group places `SessionGate` inside its own layout so session loading and errors use that frame.
 
 ## 4. Example from our project
 
@@ -72,7 +79,7 @@ Responsive header without duplicating markup: on mobile the nav gets `order-last
 
 ```bash
 moon run web:dev                 # http://localhost:3000, Fast Refresh on save
-moon run web:build               # "/" and "/fila" listed as ○ (Static)
+moon run web:build               # "/", "/fila", "/impressoras", "/entrar" and "/primeiro-acesso" listed as ○ (Static)
 # Click between "Nova impressão" and "Fila de impressão": the header does not re-render
 # Browser DevTools → Elements: the active link has aria-current="page"
 ```
