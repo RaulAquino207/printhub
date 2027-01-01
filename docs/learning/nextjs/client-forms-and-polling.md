@@ -18,7 +18,7 @@ The main screen must let someone pick a PDF, choose a printer and only the optio
 ## 3. The chosen solution
 
 ```text
-app/page.tsx                              Server Component: page header + <NewPrintJob />
+app/(app)/page.tsx                        Server Component: page header + <NewPrintJob />
 features/jobs/new-print-job.tsx           Client: owns file, printer, options, errors, progress, job
 ├── features/jobs/document-picker.tsx     controlled: drag and drop + "Selecionar arquivo"
 ├── features/printers/printer-picker.tsx  controlled: radio list (only online printers can be chosen)

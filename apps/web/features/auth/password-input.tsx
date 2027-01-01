@@ -29,13 +29,13 @@ export function PasswordInput({
         autoCorrect="off"
         spellCheck={false}
         // Edge draws its own show button, for one field only.
-        className={cn("pr-11 md:pr-9 [&::-ms-reveal]:hidden", className)}
+        className={cn("pr-11 [&::-ms-reveal]:hidden", className)}
         {...props}
       />
       <Button
         variant="ghost"
         size="icon"
-        className="absolute inset-y-0 right-0 size-11 text-muted-foreground md:size-9"
+        className="absolute inset-y-0 right-0 h-full w-11 text-muted-foreground"
         aria-label={`${visible ? "Ocultar" : "Mostrar"} ${label}`}
         onClick={() => onVisibleChange(!visible)}
       >

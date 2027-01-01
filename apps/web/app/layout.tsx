@@ -2,8 +2,7 @@ import type { Metadata } from "next"
 import { Geist, Geist_Mono } from "next/font/google"
 
 import "./globals.css"
-import { SessionGate, SessionProvider } from "@/features/auth/session-provider"
-import { SiteHeader } from "@/app/site-header"
+import { SessionProvider } from "@/features/auth/session-provider"
 import { ThemeProvider } from "@/components/theme-provider"
 import { cn } from "@/lib/utils"
 
@@ -44,12 +43,7 @@ export default function RootLayout({
     >
       <body>
         <ThemeProvider defaultTheme="light" enableSystem={false}>
-          <SessionProvider>
-            <SiteHeader />
-            <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
-              <SessionGate>{children}</SessionGate>
-            </main>
-          </SessionProvider>
+          <SessionProvider>{children}</SessionProvider>
         </ThemeProvider>
       </body>
     </html>

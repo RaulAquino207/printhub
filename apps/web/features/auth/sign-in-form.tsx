@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { CircleAlert } from "lucide-react"
+import { ArrowRight, CircleAlert } from "lucide-react"
 
 import { useSession } from "@/features/auth/session-provider"
 import { Alert, AlertTitle } from "@/components/ui/alert"
@@ -39,11 +39,7 @@ export function SignInForm() {
   }
 
   return (
-    <form
-      onSubmit={submit}
-      noValidate
-      className="flex flex-col gap-6 rounded-xl border bg-card p-6"
-    >
+    <form onSubmit={submit} noValidate className="flex flex-col gap-5">
       <FieldGroup className="gap-5">
         <Field>
           <FieldLabel htmlFor="username">Usuário</FieldLabel>
@@ -52,7 +48,7 @@ export function SignInForm() {
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
-            className="h-11 md:h-9"
+            className="h-12 bg-card dark:bg-card"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             disabled={submitting}
@@ -66,7 +62,7 @@ export function SignInForm() {
             visible={passwordVisible}
             onVisibleChange={setPasswordVisible}
             autoComplete="current-password"
-            className="h-11 md:h-9"
+            className="h-12 bg-card dark:bg-card"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={submitting}
@@ -84,10 +80,11 @@ export function SignInForm() {
       <Button
         type="submit"
         size="lg"
-        className="h-11 w-full"
+        className="h-12 w-full"
         disabled={submitting}
       >
         {submitting ? "Entrando…" : "Entrar"}
+        {!submitting && <ArrowRight aria-hidden />}
       </Button>
     </form>
   )
