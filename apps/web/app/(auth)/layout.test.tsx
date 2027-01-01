@@ -29,6 +29,9 @@ it("frames first access in Relevo without the application header", () => {
     expect.stringMatching(/alt=""[^>]+src="\/auth-relevo.webp"/)
   )
   expect(html).toContain('data-auth-view="first-access"')
+  expect(html).toMatch(
+    /<header[^>]*>.*<button[^>]*aria-label="Alternar entre tema claro e escuro"[^>]*>.*<\/header>/
+  )
   expect(html).not.toContain('data-testid="app-header"')
   expect(html).not.toContain('data-testid="api-status"')
 })

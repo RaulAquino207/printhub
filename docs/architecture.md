@@ -57,6 +57,7 @@ API paths are in `apps/api/internal`, web paths in `apps/web`.
 | The text or icon of a printer status | `features/printers/printer-status.tsx` |
 | The text or icon of a job status, or an error message | `features/jobs/messages.ts`, `features/jobs/job-status-label.tsx` |
 | Colors, spacing and fonts | `app/globals.css`, with the shared Relevo color tokens and `.auth-relevo` title styles for the entry pages |
+| Light/dark theme button | `components/theme-toggle.tsx` in the app and entry headers. The button and the D shortcut share the theme provider configured in `app/layout.tsx`. |
 | Page layouts and the not-found page | `app/(auth)/layout.tsx` frames sign-in and first access. `app/(app)/layout.tsx` and `app/not-found.tsx` share `app/app-shell.tsx`. Both frames use the session from `app/layout.tsx`. |
 
 ## Components

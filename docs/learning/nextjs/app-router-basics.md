@@ -29,13 +29,14 @@ apps/web/app/
 │   ├── fila/page.tsx           Server — "Fila de impressão" (/fila)
 │   └── impressoras/page.tsx    Server — "Impressoras" (/impressoras)
 ├── (auth)/
-│   ├── layout.tsx              Server — Relevo frame and SessionGate
+│   ├── layout.tsx              Server — Relevo frame, theme button and SessionGate
 │   ├── entrar/page.tsx         Server — "Entrar" (/entrar)
 │   └── primeiro-acesso/page.tsx Server — "Criar a primeira conta" (/primeiro-acesso)
-├── site-header.tsx              Server — brand, nav and API status
+├── site-header.tsx              Server — brand, nav, API status and theme button
 └── main-nav.tsx                 Client — reads the active path
 apps/web/components/
 ├── api-status.tsx    Client — polls the API with useEffect
+├── theme-toggle.tsx  Client — changes the stored light/dark theme
 ├── page-header.tsx   Server — title + description
 └── empty-state.tsx   Server — icon + message
 ```
