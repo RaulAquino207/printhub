@@ -13,8 +13,8 @@ export function UserMenu() {
   if (session.status !== "authenticated") return null
 
   return (
-    <div className="flex items-center gap-2">
-      <span className="hidden text-sm text-muted-foreground sm:inline">
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="hidden truncate text-sm text-muted-foreground sm:inline">
         {session.user.username}
       </span>
       <Button
