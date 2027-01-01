@@ -100,7 +100,7 @@ export function DeletePrinter({
           </AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
-            className="h-11 aria-disabled:cursor-wait md:h-9"
+            className="h-11 focus-visible:border-ring! focus-visible:ring-ring/50! aria-disabled:cursor-wait md:h-9 dark:hover:bg-destructive/24"
             aria-disabled={deleting}
             onClick={confirm}
           >

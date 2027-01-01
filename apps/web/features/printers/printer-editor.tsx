@@ -276,7 +276,7 @@ function PrinterForm({
                     ? "printer-queue-help printer-queue-error"
                     : "printer-queue-help"
                 }
-                className="w-full data-[size=default]:h-11 md:data-[size=default]:h-9"
+                className="w-full data-[size=default]:h-11 md:data-[size=default]:h-9 dark:data-placeholder:hover:text-foreground"
               >
                 <SelectValue placeholder="Selecione uma fila">
                   {(value: string | null) =>
