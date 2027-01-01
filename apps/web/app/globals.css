@@ -221,7 +221,7 @@ body:has(.auth-relevo) {
   --accent-foreground: #271f30;
   --border: #93879b;
   --input: #93879b;
-  --ring: #664296;
+  --ring: #271f30;
   --destructive: #872549;
 }
 

@@ -21,8 +21,10 @@ The web needs shared chrome (header, navigation) around several pages, a way to 
 ```text
 apps/web/app/
 ├── layout.tsx                  Root — html/body, fonts, theme, session
+├── app-shell.tsx               Server — shared app header, main and session gate
+├── not-found.tsx               Server — not-found message inside the app shell
 ├── (app)/
-│   ├── layout.tsx              Server — SiteHeader and SessionGate
+│   ├── layout.tsx              Server — uses the app shell
 │   ├── page.tsx                Server — "Nova impressão" (/)
 │   ├── fila/page.tsx           Server — "Fila de impressão" (/fila)
 │   └── impressoras/page.tsx    Server — "Impressoras" (/impressoras)
@@ -38,7 +40,7 @@ apps/web/components/
 └── empty-state.tsx   Server — icon + message
 ```
 
-The root layout keeps the theme and session providers mounted when navigation switches groups. Each group places `SessionGate` inside its own layout so session loading and errors use that frame.
+The root layout keeps the theme and session providers mounted when navigation switches groups. Each group places `SessionGate` inside its own layout so session loading and errors use that frame. Unmatched URLs render the root `not-found.tsx`, which uses the same app shell as the authenticated pages.
 
 ## 4. Example from our project
 
