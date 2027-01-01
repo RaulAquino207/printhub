@@ -31,7 +31,14 @@ Simulated printers proved the application flow, but real printing goes through C
 | Follow | `Get-Job-Attributes` | `job-state` → pending / processing / completed / failed / cancelled |
 | Cancel | `Cancel-Job` | `not-possible` → already finished; `not-found` → unknown job |
 
-Each call has a 10-second deadline, except the upload, which only follows the request context.
+Each call has a 10-second deadline, except `Print-Job`. A big document on slow Wi-Fi takes minutes, so a short total time would refuse good uploads and a long one would let a stalled server hold the queue. It has two limits instead:
+
+| Limit | Ends |
+|---|---|
+| 30 s without progress | A server that stops reading the document, or stops answering |
+| 5 minutes in total | A submission that keeps moving but never ends |
+
+Progress is a block of the document read by the HTTP client, which only reads the next one when the connection took the last, or a part of the answer that arrives. Both limits give `printing.ErrSubmitTimeout`: CUPS may have the document, so the job fails and is not sent again.
 
 **Selection** (`cmd/printhub-api`): `PRINTHUB_PRINTING_PROVIDER=mock|cups`. The server address is saved in the database (`PUT /api/v1/print-server`) and reaches the provider in every call, so changing it needs no restart and the API starts with the server off. The user registers each printer and links it to a queue. CUPS ignores case in the ASCII letters of queue names, so PrintHub does too (`printer.QueueKey`). `PRINTHUB_CUPS_SIMULATED=true` marks every printer as simulated — mandatory for the development container, so the UI never presents its queues as real hardware.
 

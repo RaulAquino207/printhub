@@ -128,7 +128,8 @@ queued, submitted, printing ──cancel──→ cancelled
 - Every status change goes through one method that validates first; a rejected change returns `*job.TransitionError` (matches `job.ErrInvalidTransition`) and leaves the job untouched.
 - Each job keeps a history of `(status, time)` entries; creation and last update times are derived from it.
 - Jobs persist in SQLite with a snapshot of their printer, saved after every transition. The worker's first pass after a restart recovers unfinished jobs: `queued` continues, `processing` → `failed: interrupted` (the provider may or may not have received it, and printing twice is worse), `submitted`/`printing` → ask the provider by provider job ID (`failed: provider_lost_job` if it no longer knows the job). Details: [sqlite-persistence.md](learning/go/sqlite-persistence.md), [goroutines-and-the-worker.md](learning/go/goroutines-and-the-worker.md).
-- Failure reasons are stable codes: `printer_unavailable`, `document_missing`, `submit_failed`, `interrupted`, `provider_lost_job`, `printer_error`.
+- Failure reasons are stable codes: `printer_unavailable`, `document_missing`, `submit_failed`, `submit_timeout`, `interrupted`, `provider_lost_job`, `printer_error`.
+- A print server that stops answering does not stop the queue: a submission fails with `submit_timeout` after 30 s without progress, or after 5 minutes in total. The document may still print, so PrintHub never sends it again by itself. Cancelling another job, or being refused for the one that is being sent, does not wait for the server.
 - Documents are deleted once their job finishes; orphans are removed at startup.
 
 ## Print options

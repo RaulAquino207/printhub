@@ -17,8 +17,10 @@ const failureReasons: Record<string, string> = {
   printer_unavailable: "A impressora está indisponível.",
   document_missing: "O documento enviado não foi encontrado.",
   submit_failed: "A impressora recusou o trabalho.",
+  submit_timeout:
+    "O servidor de impressão demorou para responder. Confira na impressora se o documento saiu antes de enviar novamente.",
   interrupted:
-    "O PrintHub foi reiniciado durante o envio. Envie o documento novamente.",
+    "O PrintHub foi reiniciado durante o envio. Confira na impressora se o documento saiu antes de enviar novamente.",
   provider_lost_job:
     "O serviço de impressão perdeu o trabalho. Envie o documento novamente.",
   printer_error: "A impressora informou um erro.",
