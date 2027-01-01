@@ -16,7 +16,7 @@ export default function AuthLayout({
           <Printer aria-hidden className="size-[22px]" strokeWidth={1.5} />
         </span>
         PrintHub
-        <ThemeToggle className="absolute top-1/2 right-0 -translate-y-1/2" />
+        <ThemeToggle className="absolute inset-y-0 right-0 my-auto" />
       </header>
       <div className="relative h-[clamp(118px,35vw,180px)] overflow-hidden rounded-xl max-md:group-has-[[data-auth-view=first-access]]/auth:hidden md:h-auto md:min-h-[360px] md:rounded-[22px] dark:border dark:border-border/30">
         <Image
