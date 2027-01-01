@@ -11,7 +11,7 @@ export default function PrintersPage() {
   return (
     <div className="flex flex-col gap-8">
       <PageHeader
-        id="impressoras"
+        id="printers"
         title="Impressoras"
         description="Conecte o servidor de impressão e cadastre as impressoras."
       />
