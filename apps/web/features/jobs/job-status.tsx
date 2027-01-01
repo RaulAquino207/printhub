@@ -5,6 +5,7 @@ import Link from "next/link"
 
 import { JobStatusLabel } from "@/features/jobs/job-status-label"
 import { PrinterImage } from "@/features/printers/printer-image"
+import { photoUrl } from "@/features/printers/printers"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { usePageVisible } from "@/hooks/use-page-visible"
@@ -79,7 +80,7 @@ export function JobStatusPanel({
       className="flex max-w-2xl flex-col gap-6 rounded-xl border bg-card p-6"
     >
       <div className="flex items-center gap-4">
-        <PrinterImage />
+        <PrinterImage src={photoUrl(job.printer)} />
         <div className="flex min-w-0 flex-col gap-1">
           <h2 id="job-status-heading" className="text-lg font-semibold">
             Trabalho de impressão

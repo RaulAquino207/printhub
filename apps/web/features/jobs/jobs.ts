@@ -31,7 +31,14 @@ export type PrintOptions = {
 export type Job = {
   id: string
   status: JobStatus
-  printer: { id: string; name: string; model: string; simulated: boolean }
+  printer: {
+    id: string
+    name: string
+    model: string
+    simulated: boolean
+    /** The current photo; empty when there is none or the printer is gone. */
+    photoVersion: string
+  }
   document: { name: string; sizeBytes: number }
   options: PrintOptions
   failureReason?: string

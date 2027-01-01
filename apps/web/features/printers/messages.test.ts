@@ -3,12 +3,13 @@ import { describe, expect, it } from "vitest"
 import {
   describeAnswer,
   explainFailure,
+  photoProblem,
   queuesNotice,
   QUEUE_TAKEN,
   statusHint,
 } from "@/features/printers/messages"
 import type { Queue, ServerAnswer } from "@/features/printers/print-server"
-import type { Printer } from "@/features/printers/printers"
+import { MAX_PHOTO_BYTES, type Printer } from "@/features/printers/printers"
 import type { Loaded } from "@/hooks/use-load"
 import { ApiError } from "@/lib/api"
 
@@ -51,6 +52,33 @@ describe("explainFailure", () => {
   })
 
   it.each([
+    [
+      new ApiError(413, "file_too_large"),
+      "A foto passa de 5 MB. Escolha uma menor.",
+    ],
+    [
+      new ApiError(422, "validation_failed", [
+        { field: "file", reason: "unsupported_image" },
+      ]),
+      "Este arquivo não é uma foto JPG, PNG ou WebP, ou está danificado. Escolha outro.",
+    ],
+    [
+      new ApiError(422, "validation_failed", [
+        { field: "file", reason: "too_many_pixels" },
+      ]),
+      "A foto passa de 25 megapixels. Escolha uma menor.",
+    ],
+  ])(
+    "says the printer was saved when its photo is refused (%#)",
+    (err, file) => {
+      expect(explainFailure(err, "savePhoto")).toEqual({
+        fields: { file },
+        alert: "A impressora foi salva, mas a foto não.",
+      })
+    }
+  )
+
+  it.each([
     ["saveServer", /trocar o endereço/],
     ["updatePrinter", /trocar ou remover o vínculo/],
     ["deletePrinter", /apagar esta impressora/],
@@ -74,6 +102,20 @@ describe("explainFailure", () => {
       alert: "Não foi possível confirmar se a impressora foi apagada.",
     })
   })
+})
+
+it.each([
+  ["image/jpeg", MAX_PHOTO_BYTES, undefined],
+  ["image/webp", 1, undefined],
+  ["image/png", MAX_PHOTO_BYTES + 1, /5 MB/],
+  ["image/gif", 1, /JPG, PNG ou WebP/],
+  ["image/svg+xml", 1, /JPG, PNG ou WebP/],
+  ["", 1, undefined],
+  ["", MAX_PHOTO_BYTES + 1, /5 MB/],
+])("checks a photo before sending it (%#)", (type, size, problem) => {
+  const result = photoProblem({ type, size })
+  if (problem) expect(result).toMatch(problem)
+  else expect(result).toBeUndefined()
 })
 
 it.each([

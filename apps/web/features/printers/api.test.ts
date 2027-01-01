@@ -6,9 +6,11 @@ import {
   savePrintServer,
 } from "@/features/printers/print-server"
 import {
+  changePhoto,
   createPrinter,
   deletePrinter,
   fetchPrinters,
+  photoUrl,
   withRefusedPrinter,
   type Printer,
 } from "@/features/printers/printers"
@@ -35,6 +37,7 @@ const printer = {
   queueName: null,
   status: "unlinked",
   simulated: false,
+  photoVersion: "",
   capabilities: {
     colorModes: [],
     paperSizes: [],
@@ -72,13 +75,44 @@ describe("an answer of the API", () => {
     [fetchPrinters, { printers: [{ ...printer, queueName: undefined }] }],
     [fetchPrinters, { printers: [{ ...printer, status: "new" }] }],
     [fetchPrinters, { printers: [{ ...printer, capabilities: {} }] }],
+    [fetchPrinters, { printers: [{ ...printer, photoVersion: undefined }] }],
     [() => createPrinter(printer), { printer }],
+    [() => changePhoto("1", new File([], "a.png")), {}],
     [fetchPrintServer, { url: null, simulated: false }],
     [fetchQueues, { ...answer, queues: null }],
     [fetchQueues, { ...answer, queues: [{ ...queue, name: 1 }] }],
   ])("is an error when it is not as expected (%#)", async (request, body) => {
     mockApi(json(body))
     await expect(request()).rejects.toMatchObject({ code: "unexpected_answer" })
+  })
+})
+
+describe("the photo of a printer", () => {
+  it("has a new address when it changes, and none without a photo", () => {
+    expect(photoUrl(printer)).toBeUndefined()
+    const [first, second] = ["2026-01-01T00:00:00+01:00", "2"].map(
+      (photoVersion) => photoUrl({ id: "1", photoVersion })
+    )
+    expect(first).toMatch(/printers\/1\/photo\?v=2026-01-01T00%3A00%3A00%2B01/)
+    expect(second).not.toBe(first)
+  })
+
+  it("is sent as a form, with the type the browser gives it", async () => {
+    const fetch = mockApi(json({ photoVersion: "2" }))
+    const photo = new File(["x"], "a.png", { type: "image/png" })
+    expect(await changePhoto("1", photo)).toBe("2")
+
+    const [url, init] = fetch.mock.calls[0]
+    expect(url).toMatch(/\/api\/v1\/printers\/1\/photo$/)
+    expect(init?.method).toBe("PUT")
+    expect(new Headers(init?.headers).has("Content-Type")).toBe(false)
+    expect((init?.body as FormData).get("file")).toEqual(photo)
+  })
+
+  it("is removed with null", async () => {
+    const fetch = mockApi(new Response(null, { status: 204 }))
+    expect(await changePhoto("1", null)).toBe("")
+    expect(fetch.mock.calls[0][1]?.method).toBe("DELETE")
   })
 })
 

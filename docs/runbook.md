@@ -15,7 +15,7 @@ mkdir -m 700 -p ~/printhub-backups
 (cd apps/api && go run ./cmd/printhub-api backup "$HOME/printhub-backups/printhub-$(date +%F-%H%M).db")
 ```
 
-The file has the users, sessions and print history, so keep it private. It does not have the PDFs of waiting jobs.
+The file has the users, sessions, printers with their photos, and print history, so keep it private. It does not have the PDFs of waiting jobs.
 
 ## Restore
 
@@ -31,7 +31,7 @@ Stop the app (Ctrl+C), then use the name of your file:
 
 If you set `PRINTHUB_DATA_DIR`, set it for both commands too.
 
-Last tested restore: 2026-12-28, on Linux with the simulated printers.
+Last tested restore: 2026-12-29, on Linux with the simulated printers and a printer photo.
 
 ## Forgotten password
 

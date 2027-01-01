@@ -335,6 +335,8 @@ type jobPrinterResponse struct {
 	Name      string `json:"name"`
 	Model     string `json:"model"`
 	Simulated bool   `json:"simulated"`
+	// PhotoVersion is the printer's current photo, "" when there is none.
+	PhotoVersion string `json:"photoVersion"`
 }
 
 type documentResponse struct {
@@ -359,10 +361,11 @@ func toJobResponse(j *job.Job) jobResponse {
 		ID:     string(j.ID),
 		Status: j.Status,
 		Printer: jobPrinterResponse{
-			ID:        string(j.Printer.ID),
-			Name:      j.Printer.Name,
-			Model:     j.Printer.Model,
-			Simulated: j.Printer.Simulated,
+			ID:           string(j.Printer.ID),
+			Name:         j.Printer.Name,
+			Model:        j.Printer.Model,
+			Simulated:    j.Printer.Simulated,
+			PhotoVersion: j.PhotoVersion,
 		},
 		Document:      documentResponse{Name: j.Document.Name, SizeBytes: j.Document.SizeBytes},
 		Options:       optionsRequest(j.Options),

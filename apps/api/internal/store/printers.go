@@ -47,12 +47,13 @@ func (s *Store) SetPrintServerURL(ctx context.Context, url string, now time.Time
 // selectPrinters also reads the print server, so that a destination never mixes
 // the queue and the server of different moments.
 const selectPrinters = `
-	SELECT id, name, COALESCE(queue_name, ''), COALESCE((SELECT url FROM print_server), '')
+	SELECT id, name, COALESCE(queue_name, ''), COALESCE((SELECT url FROM print_server), ''),
+		COALESCE((SELECT updated_at FROM printer_photos WHERE printer_id = printers.id), '')
 	FROM printers`
 
 func scanPrinter(row scanner) (printer.Config, error) {
 	var c printer.Config
-	err := row.Scan(&c.ID, &c.Name, &c.Destination.Queue, &c.Destination.Server)
+	err := row.Scan(&c.ID, &c.Name, &c.Destination.Queue, &c.Destination.Server, &c.PhotoVersion)
 	return c, err
 }
 
@@ -129,7 +130,7 @@ func (s *Store) UpdatePrinter(ctx context.Context, id printer.ID, name, queue st
 	})
 }
 
-// DeletePrinter removes a printer and keeps its jobs. It returns
+// DeletePrinter removes a printer with its photo and keeps its jobs. It returns
 // printer.ErrNotFound, or printer.ErrActiveJobs while it has an unfinished job.
 func (s *Store) DeletePrinter(ctx context.Context, id printer.ID) error {
 	return s.inTx(ctx, "delete printer", func(tx *sql.Tx) error {

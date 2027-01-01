@@ -127,6 +127,10 @@ type Job struct {
 	FailureReason string
 	// CreatedBy is the username of whoever sent the job.
 	CreatedBy string
+	// PhotoVersion is the current photo of the printer, not the one it had when
+	// the job was created; "" means the printer has none or was deleted. The
+	// store fills it and never saves it.
+	PhotoVersion string
 	// History holds every status the job entered, oldest first. The first
 	// entry is the creation time.
 	History []Transition

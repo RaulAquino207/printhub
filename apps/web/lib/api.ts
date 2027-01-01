@@ -49,10 +49,12 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
 
 /** After this, a silent API is an error the visitor can act on. */
 const TIMEOUT_MS = 10_000
+/** A form carries a file, and the connection may be slow. */
+const UPLOAD_TIMEOUT_MS = 60_000
 
 /**
- * Sends and receives JSON; throws ApiError when the API refuses, or when its
- * answer is not what `isExpected` describes.
+ * Sends JSON, or a form as it is, and receives JSON; throws ApiError when the
+ * API refuses, or when its answer is not what `isExpected` describes.
  */
 export async function requestJson<T>(
   path: string,
@@ -63,11 +65,14 @@ export async function requestJson<T>(
     signal,
   }: { method?: string; body?: unknown; signal?: AbortSignal } = {}
 ): Promise<T> {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS)
+  const isForm = body instanceof FormData
+  const isJson = body !== undefined && !isForm
+  const timeout = AbortSignal.timeout(isForm ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS)
   const res = await apiFetch(path, {
     method,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    // The browser sets the type of a form itself, with its boundary.
+    headers: isJson ? { "Content-Type": "application/json" } : {},
+    body: isJson ? JSON.stringify(body) : body,
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   })
   if (!res.ok) throw await toApiError(res)

@@ -13,7 +13,7 @@ import { statusHint } from "@/features/printers/messages"
 import { PrinterEditor } from "@/features/printers/printer-editor"
 import { PrinterImage } from "@/features/printers/printer-image"
 import { PrinterStatusLabel } from "@/features/printers/printer-status"
-import type { Printer } from "@/features/printers/printers"
+import { photoUrl, type Printer } from "@/features/printers/printers"
 import { hasFailed, useRetryWithFocus, type Load } from "@/hooks/use-load"
 
 const HEADING_ID = "printers-heading"
@@ -62,8 +62,9 @@ export function PrintersPanel({
 
   function saved(printer: Printer) {
     focusId.current = editId(printer)
+    // A new one is already there when only its photo had failed before.
     printers.update((list = []) =>
-      dialog.printer
+      list.some((p) => p.id === printer.id)
         ? list.map((p) => (p.id === printer.id ? printer : p))
         : [...list, printer]
     )
@@ -197,7 +198,7 @@ function PrinterRow({
   return (
     <li className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:gap-6">
       <div className="flex min-w-0 flex-1 gap-3">
-        <PrinterImage />
+        <PrinterImage src={photoUrl(printer)} />
         <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm wrap-anywhere text-muted-foreground">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-base font-medium text-foreground">
