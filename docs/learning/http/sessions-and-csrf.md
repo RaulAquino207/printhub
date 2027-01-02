@@ -32,7 +32,7 @@ Tailscale limits who can *reach* PrintHub, but every device on the tailnet (and 
 | Piece | Choice |
 |---|---|
 | Users | `users` table; usernames `[a-z0-9._-]{3,32}`, case-insensitive; passwords 8–72 bytes, bcrypt cost 10 |
-| First access | with no account, the API logs a random code when it starts; `/primeiro-acesso` creates the only account with it, once. The code lives only in memory, so each start makes a new one |
+| First access | with no account, the API logs a random code when it starts; `/setup` creates the only account with it, once. The code lives only in memory, so each start makes a new one |
 | Forgotten password | `printhub-api reset-account` deletes the account and its sessions; first access opens again at the next start |
 | Sessions | `crypto/rand.Text()` token (~130 bits); `sessions` table stores its SHA-256; 30 days; expired rows deleted at startup |
 | Cookie | `printhub_session`, `HttpOnly`, `SameSite=Lax`, `Path=/`, host-only, `Secure` when `PRINTHUB_COOKIE_SECURE=true` |
@@ -41,10 +41,10 @@ Tailscale limits who can *reach* PrintHub, but every device on the tailnet (and 
 | CSRF | every non-GET `/api/v1` request needs an allowed `Origin` **and** `X-Requested-With` (`403 csrf_rejected`) |
 | Attribution | each job stores the username that created it |
 
-**Web** (`features/auth/session-provider.tsx`, `app/(auth)/entrar`, `app/(auth)/primeiro-acesso`):
+**Web** (`features/auth/session-provider.tsx`, `app/(auth)/login`, `app/(auth)/setup`):
 
 - The cookie is `HttpOnly` and belongs to the API host, so the web cannot read it; it asks `GET /api/v1/auth/me` instead.
-- `SessionProvider` holds the session state and redirects signed-out visitors to `/entrar?next=<path>`, or to `/primeiro-acesso` while there is no account. Each route group uses `SessionGate` to show loading, errors, or the page allowed for the current session. The single root layout keeps `SessionProvider` mounted across groups. This is navigation convenience: the API enforces access on every request.
+- `SessionProvider` holds the session state and redirects signed-out visitors to `/login?next=<path>`, or to `/setup` while there is no account. Each route group uses `SessionGate` to show loading, errors, or the page allowed for the current session. The single root layout keeps `SessionProvider` mounted across groups. This is navigation convenience: the API enforces access on every request.
 - Any `401` from the API (an expired session, a logout in another tab) fires an event that makes the app check the session again.
 - `apiFetch` adds `X-Requested-With` to every non-GET request; the upload's `XMLHttpRequest` does the same.
 
@@ -109,8 +109,8 @@ moon run api:test   # auth service with real SQLite, first access, cookie flags,
 moon run api:dev web:dev
 ```
 
-- With an empty data directory, any page leads to `/primeiro-acesso`; the `setup_code` in the terminal creates the account and signs in. A second try answers `409 setup_closed`.
-- `http://localhost:3000/fila` → redirected to `/entrar?next=%2Ffila`; signing in returns to the queue.
+- With an empty data directory, any page leads to `/setup`; the `setup_code` in the terminal creates the account and signs in. A second try answers `409 setup_closed`.
+- `http://localhost:3000/queue` → redirected to `/login?next=%2Fqueue`; signing in returns to the queue.
 - DevTools → Application → Cookies → `http://localhost:8080`: `printhub_session` is `HttpOnly`, `SameSite=Lax`.
 - `sqlite3 apps/api/data/printhub.db 'SELECT token_hash FROM sessions'` shows 64-character hashes, never the cookie value.
 - Five wrong passwords, then any other: `429 too_many_attempts`, and the page says how many seconds to wait.

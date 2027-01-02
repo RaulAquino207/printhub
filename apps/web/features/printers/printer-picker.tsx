@@ -120,7 +120,7 @@ function PrintersLink({ children }: { children: string }) {
     <Button
       variant="outline"
       nativeButton={false}
-      render={<Link href="/impressoras#impressoras" />}
+      render={<Link href="/printers#printers" />}
       className="h-11 md:h-9"
     >
       {children}

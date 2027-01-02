@@ -4,40 +4,40 @@ import { redirectFor } from "@/features/auth/routes"
 
 describe("redirectFor", () => {
   it.each([
-    ["setup", "/", "/primeiro-acesso"],
-    ["setup", "/entrar", "/primeiro-acesso"],
-    ["setup", "/primeiro-acesso", null],
-    ["anonymous", "/fila", "/entrar?next=%2Ffila"],
-    ["anonymous", "/entrar", null],
-    ["anonymous", "/primeiro-acesso", "/entrar"],
-    ["authenticated", "/fila", null],
-    ["authenticated", "/entrar", "/"],
-    ["authenticated", "/primeiro-acesso", "/"],
-    ["loading", "/primeiro-acesso", null],
-    ["error", "/primeiro-acesso", null],
+    ["setup", "/", "/setup"],
+    ["setup", "/login", "/setup"],
+    ["setup", "/setup", null],
+    ["anonymous", "/queue", "/login?next=%2Fqueue"],
+    ["anonymous", "/login", null],
+    ["anonymous", "/setup", "/login"],
+    ["authenticated", "/queue", null],
+    ["authenticated", "/login", "/"],
+    ["authenticated", "/setup", "/"],
+    ["loading", "/setup", null],
+    ["error", "/setup", null],
   ] as const)("%s on %s goes to %s", (status, pathname, want) => {
     expect(redirectFor(status, pathname)).toBe(want)
   })
 
   it.each([
-    ["?next=%2Ffila", "/fila"],
-    ["?next=%2Ffila%3Fpagina%3D2", "/fila?pagina=2"],
+    ["?next=%2Fqueue", "/queue"],
+    ["?next=%2Fqueue%3Fpagina%3D2", "/queue?pagina=2"],
     ["", "/"],
     ["?next=", "/"],
-    ["?next=%2Fentrar", "/"],
+    ["?next=%2Flogin", "/"],
     ["?next=https%3A%2F%2Fevil.example", "/"],
     ["?next=%2F%2Fevil.example", "/"],
     ["?next=%2F%2F", "/"],
-    ["?next=%2Ffila%2F..%2Fentrar", "/"],
-    ["?next=%2F%2565ntrar", "/"],
+    ["?next=%2Fqueue%2F..%2Flogin", "/"],
+    ["?next=%2F%256cogin", "/"],
     ["?next=%2F%25", "/"],
-  ])("a signed-in visitor on /entrar%s goes to %s", (search, want) => {
-    expect(redirectFor("authenticated", "/entrar", search)).toBe(want)
+  ])("a signed-in visitor on /login%s goes to %s", (search, want) => {
+    expect(redirectFor("authenticated", "/login", search)).toBe(want)
   })
 
-  it("always leaves /entrar for a page of this app", () => {
+  it("always leaves /login for a page of this app", () => {
     const app = "https://printhub.example"
-    const parts = ["/", "\\", ".", "..", "%2e", "entrar", "%65ntrar", "fila"]
+    const parts = ["/", "\\", ".", "..", "%2e", "login", "%6cogin", "queue"]
     parts.push("evil.example", "https:", "?a=1", "#b", "@", "\t", "%", "")
     const random = seededRandom(20261228)
 
@@ -47,11 +47,11 @@ describe("redirectFor", () => {
         () => parts[Math.floor(random() * parts.length)]
       ).join("")
       const search = `?${new URLSearchParams({ next })}`
-      const target = redirectFor("authenticated", "/entrar", search)
+      const target = redirectFor("authenticated", "/login", search)
 
-      const url = new URL(target!, `${app}/entrar`)
+      const url = new URL(target!, `${app}/login`)
       expect(url.origin, next).toBe(app)
-      expect(decodeURIComponent(url.pathname), next).not.toMatch(/^\/entrar/)
+      expect(decodeURIComponent(url.pathname), next).not.toMatch(/^\/login/)
     }
   })
 })

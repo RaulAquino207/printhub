@@ -137,7 +137,7 @@ export function JobStatusPanel({
         <Button
           variant="ghost"
           nativeButton={false}
-          render={<Link href="/fila" />}
+          render={<Link href="/queue" />}
         >
           Ver fila
         </Button>

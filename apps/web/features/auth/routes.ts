@@ -1,7 +1,7 @@
 import type { Session } from "@/features/auth/session"
 
-export const SIGN_IN_PATH = "/entrar"
-export const FIRST_ACCESS_PATH = "/primeiro-acesso"
+export const SIGN_IN_PATH = "/login"
+export const FIRST_ACCESS_PATH = "/setup"
 
 /** What is known about the visitor. "setup" means there is no account yet. */
 export type SessionStatus = Session["status"]
@@ -12,7 +12,7 @@ const APP_ORIGIN = "http://app.invalid"
 /**
  * Where to go after signing in: a page of this app other than the sign-in page,
  * or the home page. It judges the address the browser would open, not the text
- * of the link: "/fila/../entrar" is the sign-in page.
+ * of the link: "/queue/../login" is the sign-in page.
  */
 function safeNext(next: string | null) {
   try {

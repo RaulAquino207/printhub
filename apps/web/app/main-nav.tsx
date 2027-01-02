@@ -8,8 +8,8 @@ import { cn } from "@/lib/utils"
 
 const items = [
   { href: "/", label: "Nova impressão" },
-  { href: "/fila", label: "Fila de impressão" },
-  { href: "/impressoras", label: "Impressoras" },
+  { href: "/queue", label: "Fila de impressão" },
+  { href: "/printers", label: "Impressoras" },
 ]
 
 export function MainNav({ className }: { className?: string }) {

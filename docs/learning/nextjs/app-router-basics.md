@@ -8,7 +8,7 @@ The web needs shared chrome (header, navigation) around several pages, a way to 
 
 ## 2. The theory
 
-- **File-system routing**: folders inside `app/` are URL segments; a `page.tsx` makes a segment reachable. `app/(app)/page.tsx` is `/` and `app/(app)/fila/page.tsx` is `/fila`. Route groups in parentheses organize files and share layouts without adding URL segments.
+- **File-system routing**: folders inside `app/` are URL segments; a `page.tsx` makes a segment reachable. `app/(app)/page.tsx` is `/` and `app/(app)/queue/page.tsx` is `/queue`. Route groups in parentheses organize files and share layouts without adding URL segments.
 - **Layouts**: `layout.tsx` wraps every page below it and is preserved across navigations (it does not re-render or lose state). The root layout must render `<html>` and `<body>`.
 - **Server Components (default)**: components render on the server; their code is not sent to the browser. They can be `async` and read server-only data, but cannot use state, effects or browser APIs.
 - **Client Components (`"use client"`)**: the directive marks a boundary; that module and everything it imports also ship to the browser and hydrate there, so they can use `useState`, `useEffect`, event handlers and browser APIs. Keep the boundary as low in the tree as possible.
@@ -26,12 +26,12 @@ apps/web/app/
 ├── (app)/
 │   ├── layout.tsx              Server — uses the app shell
 │   ├── page.tsx                Server — "Nova impressão" (/)
-│   ├── fila/page.tsx           Server — "Fila de impressão" (/fila)
-│   └── impressoras/page.tsx    Server — "Impressoras" (/impressoras)
+│   ├── queue/page.tsx          Server — "Fila de impressão" (/queue)
+│   └── printers/page.tsx       Server — "Impressoras" (/printers)
 ├── (auth)/
 │   ├── layout.tsx              Server — Relevo frame, theme button and SessionGate
-│   ├── entrar/page.tsx         Server — "Entrar" (/entrar)
-│   └── primeiro-acesso/page.tsx Server — "Criar a primeira conta" (/primeiro-acesso)
+│   ├── login/page.tsx          Server — "Entrar" (/login)
+│   └── setup/page.tsx          Server — "Criar a primeira conta" (/setup)
 ├── site-header.tsx              Server — brand, nav, API status and theme button
 └── main-nav.tsx                 Client — reads the active path
 apps/web/components/
@@ -82,7 +82,7 @@ Responsive header without duplicating markup: on mobile the nav gets `order-last
 
 ```bash
 moon run web:dev                 # http://localhost:3000, Fast Refresh on save
-moon run web:build               # "/", "/fila", "/impressoras", "/entrar" and "/primeiro-acesso" listed as ○ (Static)
+moon run web:build               # "/", "/queue", "/printers", "/login" and "/setup" listed as ○ (Static)
 # Click between "Nova impressão" and "Fila de impressão": the header does not re-render
 # Browser DevTools → Elements: the active link has aria-current="page"
 ```
